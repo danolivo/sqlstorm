@@ -11,6 +11,9 @@
 #   OUT           directory for the CSV files               default: ./results
 #   STREAMS       number of concurrent sessions             default: 1
 #   TIMEOUT       statement_timeout per query               default: 10min
+#   EXPLAIN       1: before running a query, save its plain EXPLAIN (VERBOSE, SETTINGS) to
+#                 $OUT/plans/<query>.txt, so a query that is cancelled or times out still
+#                 leaves a plan to analyse                  default: 1
 #   RESET         1: reset pg_stat_statements and pg_track_optimizer before a new run
 #                 (not done when resuming)                  default: 1
 #   MIN_FREE_GB   disk guard: when the server's data directory has less free space than
@@ -29,11 +32,21 @@ OUT=${OUT:-./results}
 STREAMS=${STREAMS:-1}
 TIMEOUT=${TIMEOUT:-10min}
 RESET=${RESET:-1}
+EXPLAIN=${EXPLAIN:-1}
 MIN_FREE_GB=${MIN_FREE_GB:-20}
 
 psql_() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 psql_ -c 'SELECT 1' >/dev/null || { echo "ERROR: cannot connect to $PGDATABASE" >&2; exit 1; }
 mkdir -p "$OUT"
+[ "$EXPLAIN" = 1 ] && mkdir -p "$OUT/plans"
+
+# The EXPLAIN session must not add entries to pg_track_optimizer. pg_stat_statements does not
+# count a plain EXPLAIN, and auto_explain logs nothing for it. Use only the settings this
+# role may change.
+EXPLAIN_SET=()
+for s in "pg_track_optimizer.mode = 'disabled'"; do
+  psql_ -c "SET $s" >/dev/null 2>&1 && EXPLAIN_SET+=(-c "SET $s")
+done
 
 mapfile -t ALL < <(cd "$QUERIES" && ls -1 | grep '\.sql$' | sort -n)
 [ ${#ALL[@]} -gt 0 ] || { echo "ERROR: no .sql files in $QUERIES" >&2; exit 1; }
@@ -81,6 +94,12 @@ stream() {
   for ((i = n; i < ${#ALL[@]}; i += STREAMS)); do
     q=${ALL[i]}
     [ -z "${DONE[$q]:-}" ] || continue
+    if [ "$EXPLAIN" = 1 ]; then
+      # The query text without its final semicolon; an EXPLAIN error goes into the file too.
+      psql_ "${EXPLAIN_SET[@]}" \
+        -c "EXPLAIN (VERBOSE, SETTINGS) $(perl -0pe 's/;\s*\z//' "$QUERIES/$q")" \
+        > "$OUT/plans/${q%.sql}.txt" 2>&1 || true
+    fi
     t0=$EPOCHREALTIME
     if psql_ -o /dev/null -c "SET statement_timeout = '$TIMEOUT'" -f "$QUERIES/$q" 2>"$err"; then
       status=ok

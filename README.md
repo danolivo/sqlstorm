@@ -17,6 +17,7 @@ query characteristics with
 | `patches/fixes.diff` | Every change made to an original query. |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
+| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the machine, the settings that make the two comparable, the run procedure, and a trigram-index variant for PostgreSQL. |
 
 ## How to reproduce the run
 
@@ -75,7 +76,11 @@ about 1.2 GB.
 STREAMS=4 TIMEOUT=0 ./run.sh      # four concurrent sessions, no timeout
 ```
 
-Each query runs in its own `psql` session with `statement_timeout`. The outcome goes to
+Before running a query, the script saves its plain `EXPLAIN (VERBOSE, SETTINGS)` to
+`results/plans/<query>.txt`. Then a query that is cancelled or times out still leaves a plan to
+analyse, and a query that fails to plan leaves its error there. A plain EXPLAIN does not run the
+query and adds nothing to `pg_stat_statements` or `pg_track_optimizer`. Each query runs in its
+own `psql` session with `statement_timeout`. The outcome goes to
 `results/stream<N>.csv` as `query,status,ms,error`, where `status` is `ok`, `timeout`, `cancelled`
 or `error`. Before a new run the script resets `pg_stat_statements` and `pg_track_optimizer`, so
 the statistics hold the run and nothing else. If the run is interrupted, start it again. It
@@ -88,6 +93,7 @@ skips the queries already recorded in `results/` and does not reset the statisti
 | `OUT` | `./results` | Directory for the CSV files |
 | `STREAMS` | `1` | Number of concurrent sessions |
 | `TIMEOUT` | `10min` | `statement_timeout` per query; `0` for none |
+| `EXPLAIN` | `1` | Save the plan of each query before running it; `0` turns it off |
 | `RESET` | `1` | Reset the statistics before a new run |
 | `MIN_FREE_GB` | `20` | Disk guard: when the server's data directory has less free space than this, cancel the backend that holds the most temporary files; `0` turns it off. It works only when the server runs on the same machine. |
 
