@@ -116,7 +116,11 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
    queries, for example 50 queries spread over the range of run times, with and without
    `auto_explain` and `pg_track_optimizer`, and the same sample in DuckDB with and without
    profiling. Report the difference next to the results, so the reader can see what the
-   instrumentation adds.
+   instrumentation adds. Decision rule: if the instrumentation adds more than 5% to the total
+   time of the sample, or more than 10% to any query that runs longer than a minute, in either
+   system, turn it off in both systems for the timing run. Then collect the plan
+   characteristics in a separate run with the instrumentation on. Otherwise keep one run with
+   the instrumentation on.
 6. **Same order.** Run the queries in the order of their numbers, the same in both systems.
 7. **Results.** Compare result sets as multisets of rows. Compare order only where the
    `ORDER BY` determines it fully. Compare floating-point values with a relative tolerance,
