@@ -1,5 +1,8 @@
 # PostgreSQL vs DuckDB on the SQLStorm queries
 
+**To run the comparison, follow `TESTING.md`**: it lists the files with the settings, the queries and the
+commands in order. This file explains the choices behind them.
+
 The plan for comparing PostgreSQL and DuckDB on the queries in `../queries`, the same data and the
 same machine. The queries run one at a time, so the whole machine belongs to the running query.
 This file lists the machine and the settings that make the two systems comparable. Each setting
@@ -88,7 +91,7 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | Database collation | `CREATE DATABASE so LOCALE 'C' TEMPLATE template0` | DuckDB compares strings byte by byte by default. With `en_US.UTF-8`, PostgreSQL sorts and compares text differently, so `ORDER BY` on text, `min`/`max` of strings and `LIMIT` would return different rows. |
 | `shared_buffers` | `32GB` | The whole database (1.2 GB) and its indexes stay in shared buffers; more is not needed. |
 | `huge_pages` | `try` | Fewer TLB misses with large shared buffers. Assumed useful, not measured here. |
-| `work_mem` | `2GB` | One query at a time, so each sort or hash can take a lot of memory. The limit applies to every node and every parallel process, and `hash_mem_multiplier = 2` (the default) doubles it for hashes. In mode B, a query with 12 processes and several such nodes can use a few tens of GB, which fits in 186 GB. Measured earlier: with 1 GB, the heavy queries finished in 3-150 min. |
+| `work_mem` | `1GB` | The same value as in every other run of this set (`../postgres-settings.md`), so the plans are the ones already characterised. With 1GB every query of the set completes. The limit applies to every node and every parallel process, and `hash_mem_multiplier = 2` (the default) doubles it for hashes; in mode B a query with 12 processes and several such nodes can still use a few tens of GB, which fits in 186 GB. |
 | `maintenance_work_mem` | `8GB` | Faster index builds and `VACUUM` after the load. |
 | `effective_cache_size` | `160GB` | Tells the planner that the data is in memory. |
 | `random_page_cost` | `1.1` | The default of 4 assumes disk seeks; here every page is in memory. Assumed, not measured: it moves plans towards index scans, so keep the same value in all runs. |
@@ -173,6 +176,8 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
   use `~` or `SIMILAR TO`, so this does not matter for this set.
 
 ## Optional variant: PostgreSQL with a trigram index
+
+The index is in `extra_indexes.sql`; `TESTING.md`, step 11, says how to run the variant.
 
 About 530 queries of the set look up tags with a pattern built from another table, as in
 `Posts.Tags LIKE '%' || Tags.TagName || '%'`. Without an index, PostgreSQL evaluates the

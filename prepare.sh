@@ -7,6 +7,8 @@
 #   PGDATABASE   database to (re)create                   default: so
 #   DATA_DIR     where the dataset is downloaded/unpacked  default: ./data
 #   FORCE=1      drop the database first if it exists
+#   LOCALE       locale of the new database, e.g. C (default: the server's). With LOCALE=C
+#                the statistics come from schema/statistics_c.sql, taken in a C database
 #   STATS        file: restore the saved planner statistics from schema/statistics.sql
 #                (made once by export-stats.sh), so every run plans with the same
 #                statistics; analyze: collect new ones with ANALYZE      default: file
@@ -20,7 +22,9 @@ DATA_DIR=${DATA_DIR:-./data}
 DATA_URL=https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz
 SCHEMA=schema/stackoverflow_schema.sql
 STATS=${STATS:-file}
-STATS_FILE=schema/statistics.sql
+# Histograms of text columns are sorted in the collation of the database they were taken
+# from, so a database in the C locale gets its own saved set.
+if [ "${LOCALE:-}" = C ]; then STATS_FILE=schema/statistics_c.sql; else STATS_FILE=schema/statistics.sql; fi
 case $STATS in
   file) [ -f "$STATS_FILE" ] || { echo "ERROR: $STATS_FILE not found; use STATS=analyze" >&2; exit 1; } ;;
   analyze) ;;
@@ -59,7 +63,11 @@ if psql_ -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$PGDATABAS
   dropdb "$PGDATABASE"
 fi
 say "creating database $PGDATABASE"
-createdb "$PGDATABASE"
+if [ -n "${LOCALE:-}" ]; then
+  createdb --locale="$LOCALE" --template=template0 "$PGDATABASE"
+else
+  createdb "$PGDATABASE"
+fi
 psql_ -f "$SCHEMA"
 
 # 3. Data
@@ -112,7 +120,9 @@ fi
 [ "$(setting pg_stat_statements.track_utility)" = off ] ||
   { echo "warning: pg_stat_statements.track_utility should be off"; warn=1; }
 [ "$(setting temp_file_limit)" != -1 ] ||
-  { echo "warning: temp_file_limit = -1; a few queries can fill the disk, set 10GB or run with MIN_FREE_GB"; warn=1; }
+  echo "note: temp_file_limit = -1; keep the disk guard of run.sh on (MIN_FREE_GB) and about 1 TB free"
+[ "$(setting work_mem)" = 1GB ] ||
+  { echo "warning: work_mem = $(setting work_mem); the runs use 1GB for every query"; warn=1; }
 [ "$(setting autovacuum)" = off ] ||
   echo "note: autovacuum is on; the tables have autovacuum_enabled = off, so the statistics stay as loaded"
 

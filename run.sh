@@ -16,9 +16,10 @@
 #                 leaves a plan to analyse                  default: 1
 #   RESET         1: reset pg_stat_statements and pg_track_optimizer before a new run
 #                 (not done when resuming)                  default: 1
-#   MIN_FREE_GB   disk guard: when the server's data directory has less free space than
-#                 this, cancel the backend that holds the most temporary files. 0 turns it
-#                 off. Works only when the server runs on this machine.  default: 20
+#   MIN_FREE_GB   disk guard: when the disk of the temporary files (the first temp
+#                 tablespace, else the data directory) has less free space than this, cancel
+#                 the backend that holds the most temporary files. 0 turns it off. Works
+#                 only when the server runs on this machine.  default: 20
 #
 # Usage: ./run.sh
 set -euo pipefail
@@ -65,16 +66,22 @@ if [ ${#DONE[@]} -eq 0 ] && [ "$RESET" = 1 ]; then
 fi
 
 # Disk guard. Temporary files are named pgsql_tmp<pid>.<n>; the backend with the largest
-# total is the one to cancel.
+# total is the one to cancel. It watches the disk of the first temp_tablespaces entry, or the
+# data directory when temp_tablespaces is empty.
 guard() {
-  local datadir free pid
-  datadir=$(psql_ -Atc 'SHOW data_directory')
-  [ -d "$datadir" ] || { echo "warning: data directory not visible here, disk guard off"; return; }
+  local dir free pid
+  dir=$(psql_ -Atc "SELECT coalesce((SELECT nullif(pg_tablespace_location(oid), '')
+                                       FROM pg_tablespace
+                                      WHERE spcname = split_part(current_setting('temp_tablespaces'), ',', 1)),
+                                     current_setting('data_directory'))")
+  [ -d "$dir" ] || { echo "warning: $dir not visible here, disk guard off"; return; }
   while sleep 30; do
-    free=$(df -Pk "$datadir" | awk 'NR == 2 { print int($4 / 1048576) }')
+    free=$(df -Pk "$dir" | awk 'NR == 2 { print int($4 / 1048576) }')
     [ "$free" -lt "$MIN_FREE_GB" ] || continue
-    pid=$(psql_ -Atc "SELECT substring(name from 'pgsql_tmp([0-9]+)')::int AS pid
-                        FROM pg_ls_tmpdir() GROUP BY 1 ORDER BY sum(size) DESC LIMIT 1")
+    pid=$(psql_ -Atc "SELECT substring(f.name from 'pgsql_tmp([0-9]+)')::int AS pid
+                        FROM pg_tablespace t, LATERAL pg_ls_tmpdir(t.oid) f
+                       WHERE t.spcname <> 'pg_global'
+                       GROUP BY 1 ORDER BY sum(f.size) DESC LIMIT 1")
     if [ -n "$pid" ]; then
       echo "== disk guard: ${free} GB free, cancelling backend $pid"
       psql_ -Atc "SELECT pg_cancel_backend($pid)" >/dev/null || true

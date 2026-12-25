@@ -2,7 +2,7 @@
 -- Planner statistics of the SQLStorm StackOverflow DBA database, restored by prepare.sh.
 -- Taken with pg_dump --statistics-only from: PostgreSQL 20devel on x86_64-pc-linux-gnu, compiled by Debian clang version 14.0.6, 64-bit
 -- Statistics collected by VACUUM (ANALYZE) right after the load, default_statistics_target = 100,
--- last analyze at 2026-12-23 14:46:37.811286+00.
+-- last analyze at 2026-12-23 14:46:37.811286+00. Database collation: en_US.UTF-8.
 -- Most-common values and histograms removed for (personal or free-text columns):
 --   comments.text, comments.userdisplayname, posthistory.comment, posthistory.text, posthistory.userdisplayname, posts.body, posts.lasteditordisplayname, posts.ownerdisplayname, users.aboutme, users.displayname, users.location, users.websiteurl
 --

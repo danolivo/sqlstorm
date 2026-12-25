@@ -9,7 +9,7 @@ This folder holds 17723 of the 18251 queries of SQLStorm v1.0 for the StackOverf
 | Excluded (section 2) | 12 |
 | Not yet verified, not in the folder (section 3) | 516 |
 
-Of the queries run as is, 113 need more than 10 GB of temporary files with `work_mem = 64MB`; they completed with `work_mem = 1GB` and no `temp_file_limit` (see `../postgres-settings.md`).
+Of the queries run as is, 113 need more than 10 GB of temporary files with `work_mem = 64MB`; they completed with `work_mem = 1GB` and no `temp_file_limit` (see `../postgres-settings.md`): 787, 897, 945, 1108, 1364, 1552, 1586, 1670, 2873, 3033, 3066, 3864, 4467, 4645, 5047, 5080, 5086, 5250, 5735, 6056, 6286, 6307, 6511, 6596, 6946, 6978, 7124, 7241, 7255, 7340, 7564, 7742, 8158, 8194, 8198, 8456, 8713, 8924, 9253, 9947, 9982, 10046, 10059, 10145, 10340, 10355, 10362, 10595, 10976, 11025, 11047, 11302, 11334, 11429, 11503, 11580, 11585, 11599, 11637, 11745, 11856, 11863, 11925, 12468, 12661, 12812, 12966, 13027, 13098, 13121, 13470, 13676, 13703, 14159, 14202, 14243, 14383, 14413, 14577, 14882, 20455, 20612, 21544, 22142, 22318, 22470, 22610, 22839, 22931, 23919, 24414, 24858, 24906, 25056, 25314, 25730, 25971, 26567, 26992, 27157, 27200, 27438, 27837, 28054, 28486, 28492, 30216, 30557, 30701, 31545, 31611, 32257, 33374.
 
 ## 1. Fixed queries
 

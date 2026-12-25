@@ -1,0 +1,5 @@
+sets/
+so.duckdb
+so.duckdb.wal
+results-duckdb/
+results-compare/

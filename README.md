@@ -16,10 +16,10 @@ query characteristics with
 | `run.sh` | Run phase: runs the queries and records the outcome of each one. |
 | `export-stats.sh` | Exports the planner statistics of a loaded database into `schema/statistics.sql`. It was run once; you need it only to make a new set. |
 | `patches/fixes.diff` | Every change made to an original query. |
-| `schema/statistics.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below). |
+| `schema/statistics.sql`, `schema/statistics_c.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below); the `_c` file is for a database with the C collation (`LOCALE=C ./prepare.sh`). |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
-| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,714 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, the run procedure, and a trigram-index variant for PostgreSQL. |
+| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,714 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, the run procedure (`postgres-vs-duckdb/TESTING.md`: what to run, in order), and a trigram-index variant for PostgreSQL (`extra_indexes.sql`). |
 
 ## How to reproduce the run
 
@@ -37,14 +37,16 @@ the other settings from `postgres-settings.md`. A full run cannot do without
 `pg_stat_statements.max = 50000`, `pg_stat_statements.track_utility = off` and
 `autovacuum = off`. Restart the server after changing them.
 
-Temporary files decide how much of the set you can run:
+Use one `work_mem` for the whole run: `work_mem = 1GB`, with `temp_file_limit = -1` and the
+disk guard of `run.sh` on. With this value every query in `queries/` runs to completion; it is
+the value of the runs that verified the heavy queries (128 GB of RAM, 2-4 streams; memory in
+use stayed at 6-13 GB in every snapshot). On a smaller machine, run fewer streams rather than
+lowering `work_mem`, so that all queries plan with the same setting.
 
-- With `work_mem = 64MB` and `temp_file_limit = 10GB` (a 32 GB machine), all queries run except
-  about a hundred heavy ones. These stop with `ERROR: temporary file size exceeds
-  temp_file_limit`.
-- To run the heavy ones too, use `work_mem = 1GB` and `temp_file_limit = -1`, with at least
-  1 TB of free disk, and keep the disk guard of `run.sh` on. The largest of them, 22470, needs
-  several hundred GB of temporary files.
+About a hundred queries are heavy: with `work_mem = 64MB` each needs more than 10 GB of
+temporary files, and the largest, 22470, needs several hundred GB even with 1 GB. Keep at least
+1 TB of free disk for them, or leave them out: their numbers are the ones listed in
+`queries/readme.md` as needing more than 10 GB.
 
 The scripts need `bash` 5 or newer, `psql`, `createdb`/`dropdb` and `curl` on the client. They
 connect through the usual libpq variables (`PGHOST`, `PGPORT`, `PGUSER`, ...). The role must be a
