@@ -44,6 +44,10 @@ measure speed.
   reference posts that are not in it (deleted posts), so the load fails with the key in place.
   `schema/stackoverflow_schema.sql` (the authors' published schema, unchanged) already has no such
   key; `v1.0/stackoverflow/schema.sql` in the SQLStorm repository has it.
+- **Planner statistics**: restore `schema/statistics.sql` instead of running `ANALYZE`
+  (`prepare.sh` does it by default). Measured: a fresh `ANALYZE` of the same data changed the
+  plan shape of 9 of 300 queries and the costs of all 300. The restored statistics reproduced
+  299 of 300 plan shapes. Keep autovacuum off for the tables, or it will re-analyze them.
 - **Queries that never finish**: no setting makes the join-product queries finish
   (`queries/readme.md`, section 2); they are excluded from the set.
 - **`compute_query_id`**: any value except `off` works for pg_stat_statements. The runs used

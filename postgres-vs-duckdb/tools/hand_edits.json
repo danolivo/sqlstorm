@@ -1,0 +1,17 @@
+{
+ "_comment": "Hand edits: query -> list of exact {old,new} replacements; each old must occur exactly once in the original file.",
+ "5515": [
+  {
+   "old": "ON pt.TagName IN (SELECT TagName FROM PopularTags)\n    WHERE \n        rp.RankWithinUser = 1",
+   "new": "ON true\n    WHERE \n        pt.TagName IN (SELECT TagName FROM PopularTags) AND rp.RankWithinUser = 1",
+   "why": "DuckDB rejects a subquery in a LATERAL join condition; the inner-join condition moves to WHERE (inner joins only in this FROM)."
+  }
+ ],
+ "26034": [
+  {
+   "old": "        U.Id, U.DisplayName\n    HAVING \n        COUNT(DISTINCT P.Id) > 5\n    ORDER BY \n        UpVotes - DownVotes DESC",
+   "new": "        U.Id, U.DisplayName, U.UpVotes, U.DownVotes\n    HAVING \n        COUNT(DISTINCT P.Id) > 5\n    ORDER BY \n        U.UpVotes - U.DownVotes DESC",
+   "why": "In PostgreSQL a name inside an ORDER BY expression is an input column, here Users.UpVotes/DownVotes (functionally dependent on U.Id); qualify it and add it to GROUP BY."
+  }
+ ]
+}

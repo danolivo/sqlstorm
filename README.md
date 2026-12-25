@@ -14,10 +14,12 @@ query characteristics with
 | `queries/` | The queries, one file per query, named by the original query number. `queries/readme.md` lists which queries were fixed, which were excluded and why, and which are still being verified. |
 | `prepare.sh` | Preparation phase: downloads the data, creates and loads the database, checks the settings. |
 | `run.sh` | Run phase: runs the queries and records the outcome of each one. |
+| `export-stats.sh` | Exports the planner statistics of a loaded database into `schema/statistics.sql`. It was run once; you need it only to make a new set. |
 | `patches/fixes.diff` | Every change made to an original query. |
+| `schema/statistics.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below). |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
-| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the machine, the settings that make the two comparable, the run procedure, and a trigram-index variant for PostgreSQL. |
+| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,658 queries, 1,330 of them rewritten for DuckDB), the machine, the settings that make the two comparable, the run procedure, and a trigram-index variant for PostgreSQL. |
 
 ## How to reproduce the run
 
@@ -62,12 +64,36 @@ It does, in order:
    already there (`DATA_DIR=...` to use another directory, relative to the repository);
 2. creates the database and loads `schema/stackoverflow_schema.sql`;
 3. loads the 13 tables with `\copy`, in an order that satisfies the foreign keys;
-4. runs `VACUUM (ANALYZE)`; plans depend on the statistics, so this step is not optional;
+4. runs `VACUUM`, then restores the planner statistics from `schema/statistics.sql`, and turns
+   autovacuum off for each table so that nothing re-analyzes the tables later (see below);
 5. creates the `pg_stat_statements` and `pg_track_optimizer` extensions;
 6. checks the settings above and prints a warning for each one that is missing.
 
 It refuses to drop an existing database unless `FORCE=1` is set. The loaded database takes
 about 1.2 GB.
+
+#### Planner statistics
+
+`ANALYZE` reads a random sample of rows, so every load of the same data gets slightly different
+statistics and some plans change. To make runs reproducible, the statistics were collected
+once and saved in `schema/statistics.sql` (with `export-stats.sh`, which uses
+`pg_dump --statistics-only` and needs PostgreSQL 18 or newer). `prepare.sh` restores this file
+by default and checks that every entry was accepted. `STATS=analyze ./prepare.sh` collects new
+statistics instead.
+
+The saved set comes from the database of the runs in this repository: `VACUUM (ANALYZE)`
+right after the load, `default_statistics_target = 100`. Measured on 300 queries of the set:
+
+| Database | Same plan shape as the original | Same plan with costs |
+|---|---|---|
+| Restored from `schema/statistics.sql` | 299 of 300 | 298 of 300 |
+| Fresh `ANALYZE` of the same data | 291 of 300 | 0 of 300 |
+
+The file contains values from the data (most-common values and histogram bounds). For columns
+with personal data or free text (user names, locations, profile text, post and comment
+bodies), only the scalar statistics are kept, so no such value is in the repository. Queries
+that filter on these columns can plan differently from the original runs: the one differing
+plan above is such a query.
 
 ### 3. Run: `./run.sh`
 

@@ -7,6 +7,9 @@
 #   PGDATABASE   database to (re)create                   default: so
 #   DATA_DIR     where the dataset is downloaded/unpacked  default: ./data
 #   FORCE=1      drop the database first if it exists
+#   STATS        file: restore the saved planner statistics from schema/statistics.sql
+#                (made once by export-stats.sh), so every run plans with the same
+#                statistics; analyze: collect new ones with ANALYZE      default: file
 #
 # Usage: ./prepare.sh
 set -euo pipefail
@@ -16,6 +19,13 @@ export PGDATABASE=${PGDATABASE:-so}
 DATA_DIR=${DATA_DIR:-./data}
 DATA_URL=https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz
 SCHEMA=schema/stackoverflow_schema.sql
+STATS=${STATS:-file}
+STATS_FILE=schema/statistics.sql
+case $STATS in
+  file) [ -f "$STATS_FILE" ] || { echo "ERROR: $STATS_FILE not found; use STATS=analyze" >&2; exit 1; } ;;
+  analyze) ;;
+  *) echo "ERROR: STATS must be file or analyze" >&2; exit 1 ;;
+esac
 # Load order follows the foreign keys of the schema.
 TABLES="PostHistoryTypes LinkTypes PostTypes CloseReasonTypes VoteTypes Users Badges Posts
         Comments PostHistory PostLinks Tags Votes"
@@ -59,8 +69,25 @@ for t in $TABLES; do
 done
 
 # 4. Statistics: plans depend on them, so this step is not optional.
-say "VACUUM (ANALYZE)"
-psql_ -c 'VACUUM (ANALYZE)'
+# Autovacuum must not re-analyze the tables later and replace the statistics.
+for t in $TABLES; do psql_ -c "ALTER TABLE $t SET (autovacuum_enabled = off)"; done
+if [ "$STATS" = file ]; then
+  # VACUUM sets the visibility map and the table sizes; then the saved statistics replace
+  # whatever is there. The saved file states the server version it came from; it is given as
+  # this server's version, since the statistics format is the same in 18 and later.
+  say "VACUUM, then restoring $STATS_FILE"
+  psql_ -c 'VACUUM'
+  ver=$(psql_ -Atc 'SHOW server_version_num')
+  res=$(sed -E "s/'version', '[0-9]+'::integer/'version', '$ver'::integer/" "$STATS_FILE" |
+        psql -X -q -At -v ON_ERROR_STOP=1 2>&1)
+  calls=$(grep -c 'pg_catalog.pg_restore_' "$STATS_FILE")
+  ok=$(grep -cx 't' <<<"$res" || true)
+  [ "$ok" = "$calls" ] || { echo "$res" | grep -v '^t$' | head -20; die "restored $ok of $calls statistics entries"; }
+  say "restored $ok statistics entries"
+else
+  say "VACUUM (ANALYZE)"
+  psql_ -c 'VACUUM (ANALYZE)'
+fi
 
 # 5. Extensions
 psql_ -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
@@ -87,7 +114,7 @@ fi
 [ "$(setting temp_file_limit)" != -1 ] ||
   { echo "warning: temp_file_limit = -1; a few queries can fill the disk, set 10GB or run with MIN_FREE_GB"; warn=1; }
 [ "$(setting autovacuum)" = off ] ||
-  { echo "warning: autovacuum is on; the data is static, turn it off to keep the counters clean"; warn=1; }
+  echo "note: autovacuum is on; the tables have autovacuum_enabled = off, so the statistics stay as loaded"
 
 psql_ -Atc "SELECT 'database ' || current_database() || ': ' || pg_size_pretty(pg_database_size(current_database()))"
 [ $warn = 0 ] && say "ready" || say "ready, with the warnings above"

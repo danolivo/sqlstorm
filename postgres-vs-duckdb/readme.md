@@ -5,6 +5,29 @@ same machine. The queries run one at a time, so the whole machine belongs to the
 This file lists the machine and the settings that make the two systems comparable. Each setting
 comes with the reason, and says whether it is a measurement or an assumption.
 
+## Queries
+
+17,658 of the 17,667 queries in `../queries` bind and plan in both systems (DuckDB 2.0.1 with
+the settings below):
+
+| Status | Queries | Run on PostgreSQL | Run on DuckDB |
+|---|---|---|---|
+| `as_is` | 16,328 | `../queries/<n>.sql` | `../queries/<n>.sql` |
+| `rewritten` | 1,330 | `../queries/<n>.sql` | `duckdb-queries/<n>.sql` |
+| `excluded` | 9 | not run | not run |
+
+`compat.csv` gives the status of each query. `compat.md` says how the set was chosen: the error
+categories, and why each rewrite keeps the PostgreSQL result the same. Almost all rewrites add
+columns to a `GROUP BY` that already groups by the table's primary key. PostgreSQL accepts the
+original through the functional dependency on the key, DuckDB does not. PostgreSQL runs the
+original files even for the rewritten queries, so its plans stay the ones already
+characterised; the rewritten texts pass PostgreSQL's `EXPLAIN` as well. The check was done on
+empty tables, so the first run with data must also compare the results (step 8 below).
+
+As `../queries` grows, rebuild the set with
+`tools/make_compat.py ../queries <out dir>` (needs `pip install duckdb==2.0.1`); it takes about
+10 seconds.
+
 ## Versions
 
 Both are the latest free releases as of December 2026:
@@ -97,22 +120,31 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 
 ## Run procedure (both systems)
 
-1. **Same data and schema.** Load the same CSV files with the same DDL
-   (`../schema/stackoverflow_schema.sql`). In PostgreSQL the keys become B-tree indexes; in
-   DuckDB they become ART indexes, which DuckDB uses far less. This difference is part of what is
-   compared, not something to remove.
-2. **Warm-up.** Before the run, read every table and index once: `pg_prewarm` in PostgreSQL, and
+1. **Same data and schema.** Load the same CSV files. PostgreSQL uses
+   `../schema/stackoverflow_schema.sql`, DuckDB uses `schema_duckdb.sql`. It is the same DDL with
+   two changes: the `Badges` foreign key is declared inside `CREATE TABLE`, because DuckDB has no
+   `ALTER TABLE ... ADD FOREIGN KEY`. The two self-references of `Posts` are dropped, because
+   DuckDB checks foreign keys row by row while loading, so `Posts` could not be loaded with
+   them. In PostgreSQL the keys become B-tree indexes; in DuckDB they become ART indexes, which
+   DuckDB uses far less. This difference is part of what is compared, not something to remove.
+2. **Statistics.** PostgreSQL restores the saved statistics from `../schema/statistics.sql`
+   (`../prepare.sh` does it by default), so every PostgreSQL run plans with the same input.
+   That matters even more here than elsewhere, because a time difference must come from the
+   engine and not from a different `ANALYZE` sample. DuckDB builds its statistics while it
+   loads the data; its documentation shows no way to load saved ones. Load it once and keep the database file
+   for all DuckDB runs.
+3. **Warm-up.** Before the run, read every table and index once: `pg_prewarm` in PostgreSQL, and
    a full scan of each table in DuckDB.
-3. **EXPLAIN first.** Before each query, save its plain `EXPLAIN` (PostgreSQL:
+4. **EXPLAIN first.** Before each query, save its plain `EXPLAIN` (PostgreSQL:
    `EXPLAIN (VERBOSE, SETTINGS)`; DuckDB: `EXPLAIN`). Then a query that is cancelled or times out
    still leaves a plan to analyse. `../run.sh` does this by default and writes the plans to
    `results/plans/`. A plain EXPLAIN does not run the query and adds nothing to
    `pg_stat_statements` or `pg_track_optimizer` (checked).
-4. **Timing.** Wall time on the client, including fetching the result, with the output
+5. **Timing.** Wall time on the client, including fetching the result, with the output
    discarded. Queries shorter than 10 s: run three times and take the median. Longer ones: once.
    The client runs on the same machine; PostgreSQL also pays for sending the result over a Unix
    socket, which matters only for the few queries with large results.
-5. **Instrumentation overhead, once.** Run `pg_test_timing` on the machine. Then run a sample of
+6. **Instrumentation overhead, once.** Run `pg_test_timing` on the machine. Then run a sample of
    queries, for example 50 queries spread over the range of run times, with and without
    `auto_explain` and `pg_track_optimizer`, and the same sample in DuckDB with and without
    profiling. Report the difference next to the results, so the reader can see what the
@@ -121,8 +153,8 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
    system, turn it off in both systems for the timing run. Then collect the plan
    characteristics in a separate run with the instrumentation on. Otherwise keep one run with
    the instrumentation on.
-6. **Same order.** Run the queries in the order of their numbers, the same in both systems.
-7. **Results.** Compare result sets as multisets of rows. Compare order only where the
+7. **Same order.** Run the queries in the order of their numbers, the same in both systems.
+8. **Results.** Compare result sets as multisets of rows. Compare order only where the
    `ORDER BY` determines it fully. Compare floating-point values with a relative tolerance,
    because parallel sums differ in the last digits.
 
@@ -132,8 +164,8 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
   and runs the rest as SubPlans or parameterised nested loops. This is the largest source of
   differences on this set (query 8339 is an example), and it is the point of the comparison.
 - **`GROUP BY` with functional dependencies.** PostgreSQL accepts non-grouped columns of a table
-  whose primary key is grouped; DuckDB rejects such queries. Expect some queries in
-  `../queries` to fail on DuckDB and to need their own fixes, as for PostgreSQL.
+  whose primary key is grouped; DuckDB rejects such queries. This is handled by the rewrites in
+  `duckdb-queries/` (see Queries above), not by a setting.
 - **Division by zero.** PostgreSQL raises an error, DuckDB returns infinity (IEEE 754). The
   queries in `../queries` do not divide by zero in PostgreSQL, so this does not change results
   here.
