@@ -16051,6 +16051,7 @@ query,status,rule,note
 28550,as_is,,
 28553,rewritten,groupby_fd,p.Title; p.Body; p.Tags; p.OwnerUserId; u.DisplayName
 28557,as_is,,
+28559,as_is,,
 28560,as_is,,
 28561,as_is,,
 28563,as_is,,
@@ -16464,6 +16465,7 @@ query,status,rule,note
 29644,as_is,,
 29645,as_is,,
 29651,as_is,,
+29655,as_is,,
 29656,as_is,,
 29659,rewritten,groupby_fd,p.Score
 29663,as_is,,
@@ -16967,6 +16969,7 @@ query,status,rule,note
 31565,as_is,,
 31568,as_is,,
 31570,as_is,,
+31571,as_is,,
 31577,rewritten,groupby_fd,U.CreationDate
 31584,as_is,,
 31585,as_is,,

@@ -126,7 +126,7 @@ builds its statistics while it loads.
 UNIFIED=1 ./build_sets.sh    # or: both systems run the same texts (the rewritten ones)
 ```
 
-Both directories, `sets/postgres/` and `sets/duckdb/`, then hold the same 17,726 queries.
+Both directories, `sets/postgres/` and `sets/duckdb/`, then hold the same 17,729 queries.
 
 Record the machine for the report: type, CPU, memory, disks, both versions, the PostgreSQL
 settings and storage parameters. Run it again after switching to mode B, into a second file,
