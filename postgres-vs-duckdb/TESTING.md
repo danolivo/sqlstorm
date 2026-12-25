@@ -207,6 +207,7 @@ Both runners resume an interrupted run: start the same command again.
 ```
 sudo sed -i 's|conf/mode-a.conf|conf/mode-b.conf|' /etc/postgresql/19/main/postgresql.conf
 psql -d so -c "SELECT pg_reload_conf()" -c "SHOW max_parallel_workers_per_gather" \
+  -c "SHOW max_parallel_workers" -c "SHOW max_worker_processes" \
   -c "SHOW parallel_tuple_cost" -c "SELECT relname, reloptions FROM pg_class WHERE relname = 'posthistory'"
 cd ~/sqlstorm/postgres-vs-duckdb && ./record_machine.sh > report/machine-mode-b.md
 cd ~/sqlstorm
@@ -216,10 +217,28 @@ cd postgres-vs-duckdb
 THREADS=12 TIMEOUT=300 OUT=results-duckdb/mode-b ~/venv/bin/python run_duckdb.py
 ```
 
-Expect `max_parallel_workers_per_gather = 11`, `parallel_tuple_cost = 0` and
-`{parallel_workers=11}`; without them PostgreSQL uses fewer cores than DuckDB. During the first
-hour, check that the plans in `results/pg-mode-b/plans/` show `Workers Planned: 11` and that the
-server does not run out of memory (`readme.md`, "Parallelism of PostgreSQL in mode B").
+Expect `max_parallel_workers_per_gather = 11`, `max_parallel_workers = 33`,
+`max_worker_processes = 40`, `parallel_tuple_cost = 0` and `{parallel_workers=11}`; without them
+PostgreSQL uses fewer cores than DuckDB. `max_worker_processes` takes effect only after a restart.
+During the first hour, check that the plans in `results/pg-mode-b/plans/` show
+`Workers Planned: 11` and that the server does not run out of memory (`readme.md`,
+"Parallelism of PostgreSQL in mode B").
+
+Before the run, check that every `Gather` of a plan gets its workers. Queries 17, 1097 and 1987
+have two or three `Gather`s active at once; with too small a pool the later ones show
+`Workers Launched: 0`:
+
+```
+cd ~/sqlstorm
+for q in 17 1097 1987; do
+  { echo "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)"; cat queries/$q.sql; } | psql -X -d so -At |
+    grep -o "Workers Launched: [0-9]*" | sort | uniq -c | sed "s/^/$q: /"
+done
+```
+
+It takes about two minutes (17 alone runs ~100 s with the small pool). Expect no
+`Workers Launched: 0`. If there is one, raise `max_parallel_workers` (and
+`max_worker_processes`, with a restart) and check again.
 
 ## 10. Optional variant: PostgreSQL without the trigram index
 

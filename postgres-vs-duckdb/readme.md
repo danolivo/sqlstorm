@@ -104,7 +104,9 @@ executor allows it, with as many processes as DuckDB has threads:
 
 | Setting | Value | Why |
 |---|---|---|
-| `max_parallel_workers_per_gather`, `max_parallel_workers` | `11` | The leader and 11 workers: 12 processes, as many as DuckDB's 12 threads. |
+| `max_parallel_workers_per_gather` | `11` (cores - 1) | The leader and 11 workers: 12 processes per `Gather`, as many as DuckDB's 12 threads. |
+| `max_parallel_workers` | `33` (3 × per gather) | The pool shared by all `Gather` nodes of a query. It must hold several `Gather`s at once, see the rule below. |
+| `max_worker_processes` | `40` | The pool plus room for other background workers; it caps `max_parallel_workers` and needs a restart. |
 | `parallel_workers` (storage parameter) on every table | `11` | `parallel-workers.sql`. Replaces the size-based number of workers, so every parallel scan asks for 11. It has no effect in mode A, where `max_parallel_workers_per_gather = 0`. |
 | `parallel_setup_cost`, `parallel_tuple_cost` | `0` | The planner no longer charges for starting workers and passing rows to the leader, so it picks a parallel plan whenever one is possible. |
 | `min_parallel_table_scan_size`, `min_parallel_index_scan_size` | `0` | Small tables and indexes may be scanned in parallel too. |
@@ -115,6 +117,22 @@ in the PostgreSQL-only runs, so the report must say it. PostgreSQL still cannot 
 everywhere: some parts of a plan are parallel-restricted and run in the leader alone (above
 all window functions, CTE scans and `SubPlan`s that refer to the outer query, all common in
 this set). That limit is part of what is compared, not something a setting can remove.
+
+**Rule: the worker pool must be larger than one `Gather`.** A plan often has several `Gather`
+or `Gather Merge` nodes active at the same time: both inputs of a hash join, or a `Gather Merge`
+under a window function with a run condition that stops reading early. A `Gather` takes its
+workers when it starts and keeps them until it reaches the end of its input or the query ends.
+With `max_parallel_workers = max_parallel_workers_per_gather` the first `Gather` takes the whole
+pool, and every other `Gather` of the plan gets `Workers Launched: 0`: its subtree, planned for
+11 workers, runs in the leader alone. This happened in the run of 25 December 2026, which used 11
+for both: in query 17 the two `SubPlan`s over `votes` ran in the leader, in 1097 and 1987 the
+aggregation of `posthistory` (847,593 rows) did. The plans then also look like estimation
+errors (77,054 rows planned per worker against 847,593 read by the leader) that are not there.
+So set `max_parallel_workers` to at least 3 × `max_parallel_workers_per_gather` (the plans of
+this set have up to 2-3 `Gather`s active at once) and `max_worker_processes` above that. The
+cores are then oversubscribed while two `Gather`s run together, which is better than one of them
+running in one process. Check it in every run: no `Workers Launched: 0` in the plans of the
+`EXPLAIN ANALYZE` sample (`TESTING.md`, step 9).
 
 Memory: `work_mem = 1GB` applies to every sort and hash node in every process, and
 `hash_mem_multiplier = 2` doubles it for hashes. A query with 12 processes and several such
@@ -133,7 +151,7 @@ restarts in the log).
 | `maintenance_work_mem` | `8GB` | Faster index builds and `VACUUM` after the load. |
 | `effective_cache_size` | `160GB` | Tells the planner that the data is in memory. |
 | `random_page_cost` | `1.1` | The default of 4 assumes disk seeks; here every page is in memory. Assumed, not measured: it moves plans towards index scans, so keep the same value in all runs. |
-| `max_worker_processes` | `16` | Room for 11 parallel workers in mode B. |
+| `max_worker_processes` | `40` | Room for the pool of 33 parallel workers in mode B (see "Parallelism of PostgreSQL in mode B"). |
 | Parallel query settings | `conf/mode-a.conf` or `conf/mode-b.conf`, `parallel-workers.sql` | See "Two modes" above. |
 | `jit` | `off` | Off by default since PostgreSQL 19. DuckDB has no JIT either. |
 | `temp_tablespaces` | a tablespace on `/mnt/spill` | Temporary files go to the local SSD. |

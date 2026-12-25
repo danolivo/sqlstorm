@@ -8,9 +8,9 @@
 --     psql -X -v ON_ERROR_STOP=1 -d so -f parallel-workers.sql
 --
 -- A storage parameter does not touch the planner statistics restored by prepare.sh.
--- On a machine with another number of cores, use cores - 1 here and in
--- conf/mode-b.conf (max_parallel_workers_per_gather) and conf/postgresql.conf
--- (max_parallel_workers), and give DuckDB THREADS = cores.
+-- On a machine with another number of cores, use cores - 1 here and in conf/mode-b.conf
+-- (max_parallel_workers_per_gather), 3 x (cores - 1) for max_parallel_workers and more than
+-- that for max_worker_processes in conf/postgresql.conf, and give DuckDB THREADS = cores.
 
 ALTER TABLE PostHistoryTypes SET (parallel_workers = 11);
 ALTER TABLE LinkTypes        SET (parallel_workers = 11);
