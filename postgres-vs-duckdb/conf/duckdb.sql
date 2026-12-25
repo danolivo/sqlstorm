@@ -9,7 +9,9 @@ SET integer_division = true;
 -- Resources: one query at a time gets the whole machine
 SET memory_limit = '150GB';
 SET temp_directory = '/mnt/spill/duckdb';
-SET max_temp_directory_size = '1300GB';
+-- No limit on the disk a query may take, as in PostgreSQL (temp_file_limit = -1): a query
+-- should fail only on the time limit, and in 5 minutes it cannot fill the local SSD.
+SET max_temp_directory_size = '-1';
 
 -- Nothing on the console during a run
 SET enable_progress_bar = false;

@@ -12,7 +12,7 @@ Settings come from conf/duckdb.sql; the per-run values from the environment:
   QUERIES      directory with the .sql files                     default: ./sets/duckdb
   OUT          directory for the results                         default: ./results-duckdb
   THREADS      1 (mode A) or the number of cores (mode B)        default: 1
-  TIMEOUT      seconds per query; the client interrupts it        default: 1800
+  TIMEOUT      seconds per query; the client interrupts it        default: 300
   EXPLAIN      1: save EXPLAIN to $OUT/plans/<n>.txt              default: 1
   PROFILE      1: save the profile to $OUT/profiles/<n>.json      default: 1
   WARMUP       1: read every table once before the first query   default: 1
@@ -28,7 +28,7 @@ DB = env("DB", os.path.join(HERE, "so.duckdb"))
 QUERIES = env("QUERIES", os.path.join(HERE, "sets", "duckdb"))
 OUT = env("OUT", os.path.join(HERE, "results-duckdb"))
 THREADS = int(env("THREADS", "1"))
-TIMEOUT = float(env("TIMEOUT", "1800"))
+TIMEOUT = float(env("TIMEOUT", "300"))
 EXPLAIN = env("EXPLAIN", "1") == "1"
 PROFILE = env("PROFILE", "1") == "1"
 WARMUP = env("WARMUP", "1") == "1"

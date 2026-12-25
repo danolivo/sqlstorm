@@ -8,10 +8,12 @@
 #   DATA_DIR     where the dataset is downloaded/unpacked  default: ./data
 #   FORCE=1      drop the database first if it exists
 #   LOCALE       locale of the new database, e.g. C (default: the server's). With LOCALE=C
-#                the statistics come from schema/statistics_c.sql, taken in a C database
-#   STATS        file: restore the saved planner statistics from schema/statistics.sql
-#                (made once by export-stats.sh), so every run plans with the same
-#                statistics; analyze: collect new ones with ANALYZE      default: file
+#                the statistics come from schema/statistics_c_pg<N>.sql, taken in a C database
+#   STATS        file: restore the saved planner statistics from schema/statistics_pg<N>.sql,
+#                where N is the major version of the server (made by export-stats.sh), so
+#                every run plans with the same statistics; analyze: collect new ones with
+#                ANALYZE                                                 default: file
+#   STATS_FILE   restore this file instead of the one chosen by version and locale
 #   STATS_TARGET default_statistics_target for STATS=analyze         default: 1000
 #
 # Usage: ./prepare.sh
@@ -24,12 +26,8 @@ DATA_URL=https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz
 SCHEMA=schema/stackoverflow_schema.sql
 STATS=${STATS:-file}
 STATS_TARGET=${STATS_TARGET:-1000}
-# Histograms of text columns are sorted in the collation of the database they were taken
-# from, so a database in the C locale gets its own saved set.
-if [ "${LOCALE:-}" = C ]; then STATS_FILE=schema/statistics_c.sql; else STATS_FILE=schema/statistics.sql; fi
 case $STATS in
-  file) [ -f "$STATS_FILE" ] || { echo "ERROR: $STATS_FILE not found; use STATS=analyze" >&2; exit 1; } ;;
-  analyze) ;;
+  file|analyze) ;;
   *) echo "ERROR: STATS must be file or analyze" >&2; exit 1 ;;
 esac
 # Load order follows the foreign keys of the schema.
@@ -42,6 +40,27 @@ psql_() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 
 command -v psql >/dev/null || die "psql not found in PATH"
 psql_ -d postgres -c 'SELECT 1' >/dev/null || die "cannot connect to the server"
+
+# The saved statistics: one file per major version of the server and per collation.
+# Histograms of text columns are sorted in the collation of the database they were taken
+# from, so a database in the C locale gets its own set. When there is no file for this
+# version, the newest one is tried; prepare.sh checks below that every entry is accepted.
+if [ "$STATS" = file ] && [ -z "${STATS_FILE:-}" ]; then
+  major=$(( $(psql_ -d postgres -Atc 'SHOW server_version_num') / 10000 ))
+  if [ "${LOCALE:-}" = C ]; then base=schema/statistics_c; else base=schema/statistics; fi
+  STATS_FILE=${base}_pg$major.sql
+  if [ ! -f "$STATS_FILE" ]; then
+    newest=$(ls "${base}"_pg[0-9]*.sql 2>/dev/null | sed -E 's/.*_pg([0-9]+)\.sql$/\1 &/' |
+             sort -n | tail -1 | cut -d' ' -f2)
+    [ -n "$newest" ] || die "no ${base}_pg<N>.sql found; use STATS=analyze, then export-stats.sh"
+    echo "note: no saved statistics for PostgreSQL $major; trying $newest. If it is not accepted,"
+    echo "      collect new ones (STATS=analyze) and save them with export-stats.sh as $STATS_FILE"
+    STATS_FILE=$newest
+  fi
+fi
+if [ "$STATS" = file ]; then
+  [ -f "$STATS_FILE" ] || die "$STATS_FILE not found; use STATS=analyze"
+fi
 
 # 1. Dataset
 mkdir -p "$DATA_DIR"

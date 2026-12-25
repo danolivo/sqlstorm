@@ -1,7 +1,7 @@
--- Extra indexes for the "PostgreSQL with physical tuning" variant of the comparison.
--- Not part of the main comparison, where both systems have the same schema: DuckDB has no
--- index that serves LIKE '%...%'. See readme.md, "Optional variant: PostgreSQL with a
--- trigram index", for the measurements.
+-- Extra indexes of PostgreSQL in the comparison: part of the main runs (TESTING.md, step 3).
+-- DuckDB has no index that serves LIKE '%...%', so this is physical design that only
+-- PostgreSQL can use; the report says so. See readme.md, "PostgreSQL schema: a trigram index
+-- on the tags", for the reasons and the measurements.
 --
 -- Apply after ../prepare.sh, on the database of the run:
 --     psql -X -v ON_ERROR_STOP=1 -d so -f extra_indexes.sql

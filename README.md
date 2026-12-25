@@ -14,12 +14,12 @@ query characteristics with
 | `queries/` | The queries, one file per query, named by the original query number. `queries/readme.md` lists which queries were fixed, which were excluded and why, and which are still being verified. |
 | `prepare.sh` | Preparation phase: downloads the data, creates and loads the database, checks the settings. |
 | `run.sh` | Run phase: runs the queries and records the outcome of each one. |
-| `export-stats.sh` | Exports the planner statistics of a loaded database into `schema/statistics.sql`. It was run once; you need it only to make a new set. |
+| `export-stats.sh` | Exports the planner statistics of a loaded database into `schema/statistics_pg<N>.sql`, where N is the major version of the server. Run it to make a set for a new version. |
 | `patches/fixes.diff` | Every change made to an original query. |
-| `schema/statistics.sql`, `schema/statistics_c.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below); the `_c` file is for a database with the C collation (`LOCALE=C ./prepare.sh`). |
+| `schema/statistics_pg<N>.sql`, `schema/statistics_c_pg<N>.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below). One file per major version of PostgreSQL (N) it was taken on; the `_c` files are for a database with the C collation (`LOCALE=C ./prepare.sh`). Now there is a set for 20 (taken on 20devel). |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
-| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,722 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, the run procedure (`postgres-vs-duckdb/TESTING.md`: what to run, in order), and a trigram-index variant for PostgreSQL (`extra_indexes.sql`). |
+| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,722 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, and the run procedure (`postgres-vs-duckdb/TESTING.md`: what to run, in order). PostgreSQL runs there with a trigram index on `posts.tags` (`extra_indexes.sql`). |
 
 ## How to reproduce the run
 
@@ -66,7 +66,7 @@ It does, in order:
    already there (`DATA_DIR=...` to use another directory, relative to the repository);
 2. creates the database and loads `schema/stackoverflow_schema.sql`;
 3. loads the 13 tables with `\copy`, in an order that satisfies the foreign keys;
-4. runs `VACUUM`, then restores the planner statistics from `schema/statistics.sql`, and turns
+4. runs `VACUUM`, then restores the planner statistics from `schema/statistics_pg<N>.sql`, and turns
    autovacuum off for each table so that nothing re-analyzes the tables later (see below);
 5. creates the `pg_stat_statements` and `pg_track_optimizer` extensions;
 6. checks the settings above and prints a warning for each one that is missing.
@@ -78,10 +78,17 @@ about 1.2 GB.
 
 `ANALYZE` reads a random sample of rows, so every load of the same data gets slightly different
 statistics and some plans change. To make runs reproducible, the statistics were collected
-once and saved in `schema/statistics.sql` (with `export-stats.sh`, which uses
+once and saved in `schema/statistics_pg<N>.sql` (with `export-stats.sh`, which uses
 `pg_dump --statistics-only` and needs PostgreSQL 18 or newer). `prepare.sh` restores this file
 by default and checks that every entry was accepted. `STATS=analyze ./prepare.sh` collects new
 statistics instead.
+
+There is one file per major version of PostgreSQL: N in the name is the version the statistics
+were taken on. `prepare.sh` picks the file of the server's version. When there is none, it
+tries the newest file and says so. If the restore of that file fails on this version, collect
+the statistics on it (`STATS=analyze ./prepare.sh`), save them with `export-stats.sh` (it names
+the file after the server's version), and commit the new file. `STATS_FILE=...` restores a
+given file.
 
 The saved set was taken with `default_statistics_target = 1000`: `VACUUM (ANALYZE)` right after
 a load by `STATS=analyze ./prepare.sh`, which sets that target. At the default of 100 `ANALYZE`
@@ -91,7 +98,7 @@ queries of the set, compared with the database the file was taken from:
 
 | Database | Same plan shape | Same plan with costs |
 |---|---|---|
-| Restored from `schema/statistics.sql` | 297 of 301 | 296 of 301 |
+| Restored from `schema/statistics_pg20.sql` | 297 of 301 | 296 of 301 |
 | Fresh `ANALYZE` of the same data, target 1000 | 295 of 301 | 180 of 301 |
 
 The main run and the runs on the big machine, whose results `queries/readme.md` lists, were made

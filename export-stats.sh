@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Export the planner statistics of a database made by prepare.sh into schema/statistics.sql,
-# so that later runs restore exactly the same statistics instead of running ANALYZE.
+# Export the planner statistics of a database made by prepare.sh into
+# schema/statistics_pg<N>.sql (schema/statistics_c_pg<N>.sql for a database with the C
+# collation), where N is the major version of the server, so that later runs restore exactly
+# the same statistics instead of running ANALYZE. Commit one file per version: prepare.sh
+# picks the file of the server's version.
 #
 # ANALYZE reads a random sample of rows, so two loads of the same data get slightly different
 # statistics, and some plans differ. Restoring one saved set removes that source of variation.
@@ -15,14 +18,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PGDATABASE=${PGDATABASE:-so}
-OUT=${OUT:-schema/statistics.sql}
+
+server=$(psql -X -Atc "SELECT version()")
+major=$(( $(psql -X -Atc 'SHOW server_version_num') / 10000 ))
+analyzed=$(psql -X -Atc "SELECT max(greatest(last_analyze, last_autoanalyze)) FROM pg_stat_user_tables")
+collate=$(psql -X -Atc "SELECT datcollate FROM pg_database WHERE datname = current_database()")
+case $collate in C|POSIX) suffix=_c ;; *) suffix= ;; esac
+OUT=${OUT:-schema/statistics${suffix}_pg$major.sql}
 
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 pg_dump --statistics-only -f "$tmp"
-server=$(psql -X -Atc "SELECT version()")
-analyzed=$(psql -X -Atc "SELECT max(greatest(last_analyze, last_autoanalyze)) FROM pg_stat_user_tables")
-collate=$(psql -X -Atc "SELECT datcollate FROM pg_database WHERE datname = current_database()")
 # The longest histogram has target + 1 bounds: that is the target the statistics were taken with.
 target=$(psql -X -Atc "SELECT max(array_length(histogram_bounds, 1)) - 1 FROM pg_stats WHERE schemaname = 'public'")
 

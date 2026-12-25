@@ -45,7 +45,7 @@ measure speed.
   reference posts that are not in it (deleted posts), so the load fails with the key in place.
   `schema/stackoverflow_schema.sql` (the authors' published schema, unchanged) already has no such
   key; `v1.0/stackoverflow/schema.sql` in the SQLStorm repository has it.
-- **Planner statistics**: restore `schema/statistics.sql` instead of running `ANALYZE`
+- **Planner statistics**: restore `schema/statistics_pg<N>.sql` instead of running `ANALYZE`
   (`prepare.sh` does it by default). Measured on 301 queries with the target of 1000: a fresh
   `ANALYZE` of the same data changed the plan shape of 6 and the costs of 121; the restored
   statistics reproduced 297 plan shapes, and the 4 that differ join on a user display name,

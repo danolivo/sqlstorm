@@ -42,6 +42,12 @@ Both are the latest free releases as of December 2026:
 
 ## Machine
 
+The machine is chosen before each run, so it can differ from run to run. Every report must
+describe the machine it was made on: `record_machine.sh` writes the machine type, CPU, memory,
+disks and the versions and settings of both systems to `report/machine.md` (`TESTING.md`,
+step 5). Below is the machine the plan was made for and the reasons; any machine with enough
+memory for the heavy queries and a fast local disk for temporary files serves the same purpose.
+
 **`c4-highmem-24-lssd` with SMT turned off (`--threads-per-core=1`)**: 12 physical cores,
 186 GB of RAM, 4 x 375 GiB of local Titanium SSD (1.5 TB, write up to 1320 MiB/s) and a 100 GB
 Hyperdisk Balanced boot disk.
@@ -67,8 +73,9 @@ Hyperdisk Balanced boot disk.
   either 5th-generation Xeon (Emerald Rapids) or Xeon 6 (Granite Rapids). Record `lscpu`, and run
   both systems on the same VM instance, so that both see the same CPU.
 - **Cost.** About $1.56/h for `c4-highmem-24` on demand, plus the local SSD of the `-lssd`
-  variant. One sequential pass over `../queries` took about 95 hours of query time in
-  PostgreSQL (8 vCPU, `work_mem` 64 MB-1 GB); expect several days for PostgreSQL in both modes.
+  variant. One sequential pass over `../queries` without a time limit took about 95 hours of
+  query time in PostgreSQL (8 vCPU, `work_mem` 64 MB-1 GB). With the limit of 5 minutes per
+  query a pass is shorter: the slowest queries stop at 5 minutes.
 
 ```
 gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
@@ -82,7 +89,38 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | Mode | PostgreSQL | DuckDB | What it shows |
 |---|---|---|---|
 | **A. One core** | `max_parallel_workers_per_gather = 0` | `SET threads = 1` | The planners and executors with parallelism taken out: plan shapes, join methods, subquery handling. Run this mode first. |
-| **B. Whole machine** | `max_parallel_workers_per_gather = 11`, `max_parallel_workers = 11` | `SET threads = 12` | What each system does with 12 cores. PostgreSQL still picks at most about 4 workers because of the table sizes. To let it use all cores, `ALTER TABLE ... SET (parallel_workers = 11)` on the large tables. That is tuning beyond the defaults, so report it as a separate variant. |
+| **B. Whole machine** | `conf/mode-b.conf` and `parallel_workers = 11` on every table (see below) | `SET threads = 12` | What each system does with 12 cores. |
+
+### Parallelism of PostgreSQL in mode B
+
+DuckDB runs every pipeline of a query on all the threads it is given. PostgreSQL decides per
+query whether a parallel plan is cheaper, and per scan how many workers to start. With the
+defaults it would use fewer cores than DuckDB on most queries: the number of workers grows with
+the logarithm of the table size (`min_parallel_table_scan_size = 8MB` gives the largest table,
+`posthistory`, 619 MB, only 4 workers), and `parallel_setup_cost = 1000` and
+`parallel_tuple_cost = 0.1` make the planner reject a `Gather` for queries that are cheap or
+return many rows. Mode B removes these limits, so that PostgreSQL uses parallelism wherever its
+executor allows it, with as many processes as DuckDB has threads:
+
+| Setting | Value | Why |
+|---|---|---|
+| `max_parallel_workers_per_gather`, `max_parallel_workers` | `11` | The leader and 11 workers: 12 processes, as many as DuckDB's 12 threads. |
+| `parallel_workers` (storage parameter) on every table | `11` | `parallel-workers.sql`. Replaces the size-based number of workers, so every parallel scan asks for 11. It has no effect in mode A, where `max_parallel_workers_per_gather = 0`. |
+| `parallel_setup_cost`, `parallel_tuple_cost` | `0` | The planner no longer charges for starting workers and passing rows to the leader, so it picks a parallel plan whenever one is possible. |
+| `min_parallel_table_scan_size`, `min_parallel_index_scan_size` | `0` | Small tables and indexes may be scanned in parallel too. |
+| `parallel_leader_participation` | `on` (default) | The leader runs the plan as well, as the twelfth process. |
+
+This is tuning beyond the defaults, and the plans of mode B differ from the plans characterised
+in the PostgreSQL-only runs, so the report must say it. PostgreSQL still cannot use all cores
+everywhere: some parts of a plan are parallel-restricted and run in the leader alone (above
+all window functions, CTE scans and `SubPlan`s that refer to the outer query, all common in
+this set). That limit is part of what is compared, not something a setting can remove.
+
+Memory: `work_mem = 1GB` applies to every sort and hash node in every process, and
+`hash_mem_multiplier = 2` doubles it for hashes. A query with 12 processes and several such
+nodes can use 50-100 GB. The memory of the server must be checked during the first run of
+mode B (`report/machine.md` records the total; watch for `out of memory` errors and server
+restarts in the log).
 
 ## PostgreSQL settings
 
@@ -96,10 +134,11 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | `effective_cache_size` | `160GB` | Tells the planner that the data is in memory. |
 | `random_page_cost` | `1.1` | The default of 4 assumes disk seeks; here every page is in memory. Assumed, not measured: it moves plans towards index scans, so keep the same value in all runs. |
 | `max_worker_processes` | `16` | Room for 11 parallel workers in mode B. |
+| Parallel query settings | `conf/mode-a.conf` or `conf/mode-b.conf`, `parallel-workers.sql` | See "Two modes" above. |
 | `jit` | `off` | Off by default since PostgreSQL 19. DuckDB has no JIT either. |
 | `temp_tablespaces` | a tablespace on `/mnt/spill` | Temporary files go to the local SSD. |
-| `temp_file_limit` | `-1`, with the disk guard of `../run.sh` | The heavy queries need hundreds of GB (`../postgres-settings.md`). |
-| `statement_timeout` | the same limit as for DuckDB, e.g. `30min` | Both systems get the same budget per query. |
+| `temp_file_limit` | `-1`, and the disk guard of `../run.sh` off (`MIN_FREE_GB=0`) | No limit on the disk a query may take: a query should fail only on the time limit, as in DuckDB. With 5 minutes per query and the local SSD writing at most about 1.3 GB/s, one query cannot write more than about 400 GB, and the array holds 1.5 TB. A cancelled query removes its temporary files. |
+| `statement_timeout` | `5min`, the same as for DuckDB (`TIMEOUT=5min` for `../run.sh`) | Both systems get the same budget per query. |
 | `autovacuum` | `off`, and `VACUUM (ANALYZE)` after the load | Static data; the planner needs the statistics. `VACUUM` also sets the visibility map, which index-only scans depend on. |
 | `default_statistics_target` | `1000` | The saved statistics in `../schema` were taken with it: at the default of 100 the sample is 3-12% of the large tables, and the distinct counts of the foreign-key columns come out 2-6 times too low (`../postgres-settings.md`). The setting matters only if someone runs `ANALYZE`; the runs restore the saved statistics. DuckDB builds its statistics on its own and has no such knob. |
 | Instrumentation | `pg_stat_statements`, `auto_explain` and `pg_track_optimizer` on in every run, with the values from `../postgres-settings.md` | One run gives both the times and the plan characteristics. On queries this heavy the overhead is expected to be small next to the run time. It does grow with the number of rows each node returns, through the per-row timing calls, so measure it once on a sample (see the run procedure below). |
@@ -112,26 +151,27 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | `threads` | `1` (mode A) or `12` (mode B) | The default is all hardware threads. |
 | `memory_limit` | `150GB` | The default is 80% of RAM. Set it explicitly so that the run does not depend on what the OS reports, and leave room for the OS and the client. |
 | `temp_directory` | `/mnt/spill/duckdb` | Spills go to the local SSD, as in PostgreSQL. |
-| `max_temp_directory_size` | `1300GB` | The default is 90% of the available disk space. A limit keeps a runaway query from filling the disk, as in PostgreSQL. |
+| `max_temp_directory_size` | `'-1'`, no limit | The default is 90% of the available disk space. No limit, as in PostgreSQL: a query should fail only on the time limit, and in 5 minutes it cannot fill the local SSD. |
 | `default_null_order` | `'nulls_last_on_asc_first_on_desc'` | PostgreSQL semantics: `NULLS LAST` for `ASC`, `NULLS FIRST` for `DESC`. The DuckDB default puts NULLs last in both directions, which changes the rows returned by `ORDER BY ... DESC LIMIT n`. |
 | `integer_division` | `true` | PostgreSQL divides integers as integers, while DuckDB's `/` gives a float by default. Many queries compute ratios such as `UpVotes / Total`. |
 | `default_collation` | empty (default) | Byte-wise comparison, which matches the `C` collation chosen for PostgreSQL. |
 | `preserve_insertion_order` | `true` (default) | Keep the default. Queries without a full `ORDER BY` are not comparable row by row anyway. |
 | `index_scan_percentage`, `index_scan_max_count` | defaults | DuckDB builds ART indexes for the primary and foreign keys of the same schema. It uses them only for point lookups below these thresholds, never for joins or sorting. |
 | Profiling | on in every run, writing the per-operator profile of each query to a file | PostgreSQL runs with its instrumentation on, so DuckDB should pay for its own too. The profile also gives DuckDB's estimated and actual cardinality per operator, to compare with PostgreSQL's estimation errors. |
-| Timeout | interrupt the query from the client after the same limit as PostgreSQL | DuckDB has no per-statement timeout; the client API can interrupt a running query. |
+| Timeout | 5 minutes (`TIMEOUT=300` for `run_duckdb.py`, the default): the client interrupts the query | DuckDB has no per-statement timeout; the client API can interrupt a running query. |
 
 ## Run procedure (both systems)
 
 1. **Same data and schema.** Load the same CSV files. PostgreSQL uses
-   `../schema/stackoverflow_schema.sql`, DuckDB uses `schema_duckdb.sql`. It is the same DDL with
+   `../schema/stackoverflow_schema.sql` plus the trigram index of `extra_indexes.sql` (see the
+   last section), DuckDB uses `schema_duckdb.sql`. It is the same DDL with
    two changes: the `Badges` foreign key is declared inside `CREATE TABLE`, because DuckDB has no
    `ALTER TABLE ... ADD FOREIGN KEY`. The two self-references of `Posts` are dropped, because
    DuckDB checks foreign keys row by row while loading, so `Posts` could not be loaded with
    them. In PostgreSQL the keys become B-tree indexes; in DuckDB they become ART indexes, which
    DuckDB uses far less. This difference is part of what is compared, not something to remove.
-2. **Statistics.** PostgreSQL restores the saved statistics from `../schema/statistics.sql`
-   (`../prepare.sh` does it by default), so every PostgreSQL run plans with the same input.
+2. **Statistics.** PostgreSQL restores the saved statistics of its version from
+   `../schema/statistics_c_pg<N>.sql` (`../prepare.sh` does it by default), so every PostgreSQL run plans with the same input.
    That matters even more here than elsewhere, because a time difference must come from the
    engine and not from a different `ANALYZE` sample. DuckDB builds its statistics while it
    loads the data; its documentation shows no way to load saved ones. Load it once and keep the database file
@@ -144,7 +184,7 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
    `results/plans/`. A plain EXPLAIN does not run the query and adds nothing to
    `pg_stat_statements` or `pg_track_optimizer` (checked).
 5. **Timing.** Wall time on the client, including fetching the result, with the output
-   discarded. Queries shorter than 10 s: run three times and take the median. Longer ones: once.
+   discarded. Each query runs once; short queries are not repeated.
    The client runs on the same machine; PostgreSQL also pays for sending the result over a Unix
    socket, which matters only for the few queries with large results.
 6. **Instrumentation overhead, once.** Run `pg_test_timing` on the machine. Then run a sample of
@@ -172,12 +212,18 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 - **Division by zero.** PostgreSQL raises an error, DuckDB returns infinity (IEEE 754). The
   queries in `../queries` do not divide by zero in PostgreSQL, so this does not change results
   here.
-- **Regular expressions.** The two systems use different regex engines; the queries here do not
-  use `~` or `SIMILAR TO`, so this does not matter for this set.
+- **Regular expressions.** The two systems use different regex engines: PostgreSQL its own
+  (advanced regular expressions), DuckDB RE2. No query uses the operators `~`, `~*` or
+  `SIMILAR TO`, but 18 queries of the set call regex functions: `regexp_replace` (9),
+  `regexp_split_to_array` (6) and `regexp_split_to_table` (5); a query with `regexp_substr`
+  is excluded. All of them clean or split the `Tags` column, with simple patterns such as
+  `'[<>]'`, `'<[^>]*>'`, `'<.*?>'`, `'><'` and `',\s*'`, which both engines should read the same
+  way. The result check (`TESTING.md`, step 6) shows whether they do.
 
-## Optional variant: PostgreSQL with a trigram index
+## PostgreSQL schema: a trigram index on the tags
 
-The index is in `extra_indexes.sql`; `TESTING.md`, step 11, says how to run the variant.
+The main runs of PostgreSQL have one index that the schema does not declare: a trigram GIN index
+on `posts.tags`, in `extra_indexes.sql` (`TESTING.md`, step 3, creates it).
 
 About 530 queries of the set look up tags with a pattern built from another table, as in
 `Posts.Tags LIKE '%' || Tags.TagName || '%'`. Without an index, PostgreSQL evaluates the
@@ -212,6 +258,7 @@ GIN index on an array answers `@>` and `&&`, not `scalar = ANY(array expression)
 need the queries rewritten.
 
 DuckDB has no index that serves `LIKE '%...%'`: its built-in indexes are zonemaps and ART, and it
-uses ART only for equality and `IN`. So keep the main comparison on the same schema for both
-systems, and report PostgreSQL with the trigram index as a separate variant: it shows what
-PostgreSQL gains from physical design that DuckDB cannot use.
+uses ART only for equality and `IN`. So the two systems do not run on the same physical design.
+That is intended: the comparison is of PostgreSQL as one would set it up for these queries,
+and an index that DuckDB cannot use is part of what PostgreSQL offers. The report must say that
+PostgreSQL had the index. A run without it is an optional variant (`TESTING.md`, step 10).
