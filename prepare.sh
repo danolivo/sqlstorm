@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Prepare a database for the SQLStorm StackOverflow queries: download the DBA dataset (1 GB),
+# create the database, load the schema and the data, collect statistics, create the
+# extensions, and check the server settings that a full run depends on.
+#
+# Connection: the usual libpq variables (PGHOST, PGPORT, PGUSER, ...).
+#   PGDATABASE   database to (re)create                   default: so
+#   DATA_DIR     where the dataset is downloaded/unpacked  default: ./data
+#   FORCE=1      drop the database first if it exists
+#
+# Usage: ./prepare.sh
+set -euo pipefail
+
+cd "$(dirname "$0")"
+export PGDATABASE=${PGDATABASE:-so}
+DATA_DIR=${DATA_DIR:-./data}
+DATA_URL=https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz
+SCHEMA=schema/stackoverflow_schema.sql
+# Load order follows the foreign keys of the schema.
+TABLES="PostHistoryTypes LinkTypes PostTypes CloseReasonTypes VoteTypes Users Badges Posts
+        Comments PostHistory PostLinks Tags Votes"
+
+say() { printf '== %s\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+psql_() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+command -v psql >/dev/null || die "psql not found in PATH"
+psql_ -d postgres -c 'SELECT 1' >/dev/null || die "cannot connect to the server"
+
+# 1. Dataset
+mkdir -p "$DATA_DIR"
+if [ ! -f "$DATA_DIR/stackoverflow_dba/Votes.csv" ]; then
+  if [ ! -f "$DATA_DIR/stackoverflow_dba.tar.gz" ]; then
+    say "downloading $DATA_URL"
+    curl -fL --retry 3 -o "$DATA_DIR/stackoverflow_dba.tar.gz.part" "$DATA_URL"
+    mv "$DATA_DIR/stackoverflow_dba.tar.gz.part" "$DATA_DIR/stackoverflow_dba.tar.gz"
+  fi
+  say "unpacking"
+  tar -xzf "$DATA_DIR/stackoverflow_dba.tar.gz" -C "$DATA_DIR"
+fi
+for t in $TABLES; do
+  [ -f "$DATA_DIR/stackoverflow_dba/$t.csv" ] || die "$DATA_DIR/stackoverflow_dba/$t.csv is missing"
+done
+
+# 2. Database and schema
+if psql_ -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'" | grep -q 1; then
+  [ "${FORCE:-0}" = 1 ] || die "database $PGDATABASE exists; set FORCE=1 to drop and recreate it"
+  say "dropping database $PGDATABASE"
+  dropdb "$PGDATABASE"
+fi
+say "creating database $PGDATABASE"
+createdb "$PGDATABASE"
+psql_ -f "$SCHEMA"
+
+# 3. Data
+for t in $TABLES; do
+  say "loading $t"
+  psql_ -c "\\copy $t from '$DATA_DIR/stackoverflow_dba/$t.csv' with (delimiter ',', format csv, null '')"
+done
+
+# 4. Statistics: plans depend on them, so this step is not optional.
+say "VACUUM (ANALYZE)"
+psql_ -c 'VACUUM (ANALYZE)'
+
+# 5. Extensions
+psql_ -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+if psql_ -Atc "SELECT 1 FROM pg_available_extensions WHERE name = 'pg_track_optimizer'" | grep -q 1; then
+  psql_ -c 'CREATE EXTENSION IF NOT EXISTS pg_track_optimizer'
+else
+  echo "warning: pg_track_optimizer is not installed; run.sh will collect pg_stat_statements only"
+fi
+
+# 6. Settings check (see postgres-settings.md)
+say "checking settings"
+warn=0
+setting() { psql_ -Atc "SELECT current_setting('$1', true)"; }
+spl=$(setting shared_preload_libraries)
+for lib in pg_stat_statements auto_explain pg_track_optimizer; do
+  case ",${spl// /}," in *",$lib,"*) ;; *) echo "warning: $lib is not in shared_preload_libraries"; warn=1;; esac
+done
+pgss_max=$(setting pg_stat_statements.max)
+if [ -n "$pgss_max" ] && [ "$pgss_max" -lt 20000 ]; then
+  echo "warning: pg_stat_statements.max = $pgss_max; the set gives about 14000 entries, use 50000"; warn=1
+fi
+[ "$(setting pg_stat_statements.track_utility)" = off ] ||
+  { echo "warning: pg_stat_statements.track_utility should be off"; warn=1; }
+[ "$(setting temp_file_limit)" != -1 ] ||
+  { echo "warning: temp_file_limit = -1; a few queries can fill the disk, set 10GB or run with MIN_FREE_GB"; warn=1; }
+[ "$(setting autovacuum)" = off ] ||
+  { echo "warning: autovacuum is on; the data is static, turn it off to keep the counters clean"; warn=1; }
+
+psql_ -Atc "SELECT 'database ' || current_database() || ': ' || pg_size_pretty(pg_database_size(current_database()))"
+[ $warn = 0 ] && say "ready" || say "ready, with the warnings above"

@@ -12,16 +12,94 @@ query characteristics with
 | Path | Contents |
 |---|---|
 | `queries/` | The queries, one file per query, named by the original query number. `queries/readme.md` lists which queries were fixed, which were excluded and why, and which are still being verified. |
+| `prepare.sh` | Preparation phase: downloads the data, creates and loads the database, checks the settings. |
+| `run.sh` | Run phase: runs the queries and records the outcome of each one. |
 | `patches/fixes.diff` | Every change made to an original query. |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
 
-## Data
+## How to reproduce the run
 
-StackOverflow DBA (1 GB) from the SQLStorm authors:
-<https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz>. Load each table with
-`\copy <table> from '<table>.csv' with (delimiter ',', format csv, null '')`, then run
-`VACUUM (ANALYZE)`.
+### 1. Server
+
+PostgreSQL with `pg_stat_statements`, `auto_explain` and `pg_track_optimizer` installed and
+preloaded:
+
+```
+shared_preload_libraries = 'pg_stat_statements,pg_track_optimizer,auto_explain'
+```
+
+Without `pg_track_optimizer` the run still works and collects `pg_stat_statements` only. Take
+the other settings from `postgres-settings.md`. A full run cannot do without
+`pg_stat_statements.max = 50000`, `pg_stat_statements.track_utility = off` and
+`autovacuum = off`. Restart the server after changing them.
+
+Temporary files decide how much of the set you can run:
+
+- With `work_mem = 64MB` and `temp_file_limit = 10GB` (a 32 GB machine), all queries run except
+  about a hundred heavy ones. These stop with `ERROR: temporary file size exceeds
+  temp_file_limit`.
+- To run the heavy ones too, use `work_mem = 1GB` and `temp_file_limit = -1`, with at least
+  1 TB of free disk, and keep the disk guard of `run.sh` on. The largest of them, 22470, needs
+  several hundred GB of temporary files.
+
+The scripts need `bash` 5 or newer, `psql`, `createdb`/`dropdb` and `curl` on the client. They
+connect through the usual libpq variables (`PGHOST`, `PGPORT`, `PGUSER`, ...). The role must be a
+superuser, or a member of `pg_monitor` that may create databases and extensions. The disk guard
+needs this to read the server's temporary-file directory.
+
+### 2. Preparation: `./prepare.sh`
+
+```
+./prepare.sh                      # database "so"; PGDATABASE=... to change it
+```
+
+It does, in order:
+
+1. downloads the StackOverflow DBA dataset (1 GB of CSV,
+   <https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz>) into `./data`, unless it is
+   already there (`DATA_DIR=...` to use another directory, relative to the repository);
+2. creates the database and loads `schema/stackoverflow_schema.sql`;
+3. loads the 13 tables with `\copy`, in an order that satisfies the foreign keys;
+4. runs `VACUUM (ANALYZE)`; plans depend on the statistics, so this step is not optional;
+5. creates the `pg_stat_statements` and `pg_track_optimizer` extensions;
+6. checks the settings above and prints a warning for each one that is missing.
+
+It refuses to drop an existing database unless `FORCE=1` is set. The loaded database takes
+about 1.2 GB.
+
+### 3. Run: `./run.sh`
+
+```
+./run.sh                          # one stream, 10 min timeout
+STREAMS=4 TIMEOUT=0 ./run.sh      # four concurrent sessions, no timeout
+```
+
+Each query runs in its own `psql` session with `statement_timeout`. The outcome goes to
+`results/stream<N>.csv` as `query,status,ms,error`, where `status` is `ok`, `timeout`, `cancelled`
+or `error`. Before a new run the script resets `pg_stat_statements` and `pg_track_optimizer`, so
+the statistics hold the run and nothing else. If the run is interrupted, start it again. It
+skips the queries already recorded in `results/` and does not reset the statistics.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PGDATABASE` | `so` | Database made by `prepare.sh` |
+| `QUERIES` | `./queries` | Directory with the `.sql` files |
+| `OUT` | `./results` | Directory for the CSV files |
+| `STREAMS` | `1` | Number of concurrent sessions |
+| `TIMEOUT` | `10min` | `statement_timeout` per query; `0` for none |
+| `RESET` | `1` | Reset the statistics before a new run |
+| `MIN_FREE_GB` | `20` | Disk guard: when the server's data directory has less free space than this, cancel the backend that holds the most temporary files; `0` turns it off. It works only when the server runs on the same machine. |
+
+Running the queries one by one gives the same query characteristics as running them in
+parallel, because the plans do not depend on the number of streams. Only the number of parallel
+workers actually launched can differ when all worker slots are busy. Several streams only
+shorten the run. In the runs so far the queries in `queries/` took about 95 hours in total, so
+expect about four days with one stream. Of that, 38 queries take more than 10 min each and
+17 hours together.
+
+After the run the results are in the server: `pg_stat_statements`, `pg_track_optimizer`, and
+the plans of queries slower than `auto_explain.log_min_duration` in the server log.
 
 ## Status
 
