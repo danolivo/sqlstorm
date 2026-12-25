@@ -76,7 +76,7 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | `statement_timeout` | the same limit as for DuckDB, e.g. `30min` | Both systems get the same budget per query. |
 | `autovacuum` | `off`, and `VACUUM (ANALYZE)` after the load | Static data; the planner needs the statistics. `VACUUM` also sets the visibility map, which index-only scans depend on. |
 | `default_statistics_target` | `100` (default) | DuckDB builds its statistics on its own. Keep the PostgreSQL default and do not tune it for single queries. |
-| Instrumentation | in the timing runs: `auto_explain`, `pg_track_optimizer` and `track_io_timing` off | `auto_explain.log_analyze` with timing and `pg_track_optimizer` add per-node overhead that DuckDB does not pay. Collect plan characteristics in a separate run. |
+| Instrumentation | `pg_stat_statements`, `auto_explain` and `pg_track_optimizer` on in every run, with the values from `../postgres-settings.md` | One run gives both the times and the plan characteristics. On queries this heavy the overhead is expected to be small next to the run time. It does grow with the number of rows each node returns, through the per-row timing calls, so measure it once on a sample (see the run procedure below). |
 
 ## DuckDB settings
 
@@ -92,7 +92,7 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | `default_collation` | empty (default) | Byte-wise comparison, which matches the `C` collation chosen for PostgreSQL. |
 | `preserve_insertion_order` | `true` (default) | Keep the default. Queries without a full `ORDER BY` are not comparable row by row anyway. |
 | `index_scan_percentage`, `index_scan_max_count` | defaults | DuckDB builds ART indexes for the primary and foreign keys of the same schema. It uses them only for point lookups below these thresholds, never for joins or sorting. |
-| Profiling | off in the timing runs; `EXPLAIN ANALYZE` in a separate run | The same reason as the PostgreSQL instrumentation. |
+| Profiling | on in every run, writing the per-operator profile of each query to a file | PostgreSQL runs with its instrumentation on, so DuckDB should pay for its own too. The profile also gives DuckDB's estimated and actual cardinality per operator, to compare with PostgreSQL's estimation errors. |
 | Timeout | interrupt the query from the client after the same limit as PostgreSQL | DuckDB has no per-statement timeout; the client API can interrupt a running query. |
 
 ## Run procedure (both systems)
@@ -112,8 +112,13 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
    discarded. Queries shorter than 10 s: run three times and take the median. Longer ones: once.
    The client runs on the same machine; PostgreSQL also pays for sending the result over a Unix
    socket, which matters only for the few queries with large results.
-5. **Same order.** Run the queries in the order of their numbers, the same in both systems.
-6. **Results.** Compare result sets as multisets of rows. Compare order only where the
+5. **Instrumentation overhead, once.** Run `pg_test_timing` on the machine. Then run a sample of
+   queries, for example 50 queries spread over the range of run times, with and without
+   `auto_explain` and `pg_track_optimizer`, and the same sample in DuckDB with and without
+   profiling. Report the difference next to the results, so the reader can see what the
+   instrumentation adds.
+6. **Same order.** Run the queries in the order of their numbers, the same in both systems.
+7. **Results.** Compare result sets as multisets of rows. Compare order only where the
    `ORDER BY` determines it fully. Compare floating-point values with a relative tolerance,
    because parallel sums differ in the last digits.
 
