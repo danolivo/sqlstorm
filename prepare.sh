@@ -12,6 +12,7 @@
 #   STATS        file: restore the saved planner statistics from schema/statistics.sql
 #                (made once by export-stats.sh), so every run plans with the same
 #                statistics; analyze: collect new ones with ANALYZE      default: file
+#   STATS_TARGET default_statistics_target for STATS=analyze         default: 1000
 #
 # Usage: ./prepare.sh
 set -euo pipefail
@@ -22,6 +23,7 @@ DATA_DIR=${DATA_DIR:-./data}
 DATA_URL=https://db.in.tum.de/~schmidt/data/stackoverflow_dba.tar.gz
 SCHEMA=schema/stackoverflow_schema.sql
 STATS=${STATS:-file}
+STATS_TARGET=${STATS_TARGET:-1000}
 # Histograms of text columns are sorted in the collation of the database they were taken
 # from, so a database in the C locale gets its own saved set.
 if [ "${LOCALE:-}" = C ]; then STATS_FILE=schema/statistics_c.sql; else STATS_FILE=schema/statistics.sql; fi
@@ -93,8 +95,11 @@ if [ "$STATS" = file ]; then
   [ "$ok" = "$calls" ] || { echo "$res" | grep -v '^t$' | head -20; die "restored $ok of $calls statistics entries"; }
   say "restored $ok statistics entries"
 else
-  say "VACUUM (ANALYZE)"
-  psql_ -c 'VACUUM (ANALYZE)'
+  # The saved files were taken with default_statistics_target = 1000: at the default of 100
+  # ANALYZE reads 30000 rows, 3-12% of the large tables, and underestimates the number of
+  # distinct values of the foreign-key columns 2-6 times (see postgres-settings.md).
+  say "VACUUM (ANALYZE), default_statistics_target = $STATS_TARGET"
+  psql_ -c "SET default_statistics_target = $STATS_TARGET" -c 'VACUUM (ANALYZE)'
 fi
 
 # 5. Extensions

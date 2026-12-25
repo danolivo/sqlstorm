@@ -101,7 +101,7 @@ gcloud compute instances create pg-vs-duckdb --zone=us-east1-b \
 | `temp_file_limit` | `-1`, with the disk guard of `../run.sh` | The heavy queries need hundreds of GB (`../postgres-settings.md`). |
 | `statement_timeout` | the same limit as for DuckDB, e.g. `30min` | Both systems get the same budget per query. |
 | `autovacuum` | `off`, and `VACUUM (ANALYZE)` after the load | Static data; the planner needs the statistics. `VACUUM` also sets the visibility map, which index-only scans depend on. |
-| `default_statistics_target` | `100` (default) | DuckDB builds its statistics on its own. Keep the PostgreSQL default and do not tune it for single queries. |
+| `default_statistics_target` | `1000` | The saved statistics in `../schema` were taken with it: at the default of 100 the sample is 3-12% of the large tables, and the distinct counts of the foreign-key columns come out 2-6 times too low (`../postgres-settings.md`). The setting matters only if someone runs `ANALYZE`; the runs restore the saved statistics. DuckDB builds its statistics on its own and has no such knob. |
 | Instrumentation | `pg_stat_statements`, `auto_explain` and `pg_track_optimizer` on in every run, with the values from `../postgres-settings.md` | One run gives both the times and the plan characteristics. On queries this heavy the overhead is expected to be small next to the run time. It does grow with the number of rows each node returns, through the per-row timing calls, so measure it once on a sample (see the run procedure below). |
 
 ## DuckDB settings

@@ -11,7 +11,7 @@ the reasons for the machine and the settings; this file says what to run.
 | DuckDB settings | `conf/duckdb.sql` (threads are set per run) | `run_duckdb.py`, `compare_results.py` |
 | PostgreSQL schema | `../schema/stackoverflow_schema.sql` | `../prepare.sh` |
 | DuckDB schema | `schema_duckdb.sql` (same DDL; see `compat.md` for the two differences) | `prepare_duckdb.py` |
-| PostgreSQL statistics | `../schema/statistics_c.sql`, taken in a database with the C collation | `../prepare.sh` with `LOCALE=C` |
+| PostgreSQL statistics | `../schema/statistics_c.sql`, taken in a database with the C collation at `default_statistics_target = 1000` | `../prepare.sh` with `LOCALE=C` |
 | Which queries take part | `compat.csv` (`as_is`, `rewritten`, `excluded`) | `build_sets.sh` |
 | Query texts | `../queries/` and, for the rewritten ones on DuckDB, `duckdb-queries/` | `build_sets.sh` links them into `sets/postgres/` and `sets/duckdb/` |
 | Extra PostgreSQL indexes | `extra_indexes.sql` | only for the tuned PostgreSQL variant |

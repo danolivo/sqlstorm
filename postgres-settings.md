@@ -25,6 +25,7 @@ measure speed.
 | `pg_stat_statements.max` | `50000` | Measured. The full run gave 14877 distinct entries (normalised query texts) and no deallocations. The default of 5000 would evict entries during the run. |
 | `pg_stat_statements.track` / `track_utility` | `all` / `off` | Count statements inside functions, and skip `SET` and other utility commands that the runner sends. |
 | `autovacuum` | `off`, plus `VACUUM (ANALYZE)` right after the load | The data never changes after the load, and autovacuum workers would only add noise to the counters. The plans depend on statistics, so `ANALYZE` must not be skipped. |
+| `default_statistics_target` | `1000` when the statistics are collected; `prepare.sh` sets it for `STATS=analyze`, and the saved files in `schema/` were taken with it | Measured. `ANALYZE` reads 300 × target rows: 30,000 at the default of 100, which is 3-12% of the six large tables (votes 926k rows, posthistory 849k, badges 439k, comments 351k, users 267k, posts 247k). At 100 the number of distinct values of the foreign-key and grouping columns came out 2-6 times too low (posts.owneruserid 31% of the real count, votes.postid 36%, badges.userid 40%, posthistory.postid 47%, votes.userid 17%), and most most-common-value lists were full. At 1000 posts and users are read whole and their counts are exact; the other columns reach 65-98%. 105 of 507 sampled queries (21%) changed plan shape between 100 and 1000. The main run and the runs on the big machine were made with the statistics taken at 100 (`schema/statistics.sql` up to commit 16f155cf), so the plans recorded there are not the plans the current files give. |
 
 ## Good values found
 
@@ -45,9 +46,11 @@ measure speed.
   `schema/stackoverflow_schema.sql` (the authors' published schema, unchanged) already has no such
   key; `v1.0/stackoverflow/schema.sql` in the SQLStorm repository has it.
 - **Planner statistics**: restore `schema/statistics.sql` instead of running `ANALYZE`
-  (`prepare.sh` does it by default). Measured: a fresh `ANALYZE` of the same data changed the
-  plan shape of 9 of 300 queries and the costs of all 300. The restored statistics reproduced
-  299 of 300 plan shapes. Keep autovacuum off for the tables, or it will re-analyze them.
+  (`prepare.sh` does it by default). Measured on 301 queries with the target of 1000: a fresh
+  `ANALYZE` of the same data changed the plan shape of 6 and the costs of 121; the restored
+  statistics reproduced 297 plan shapes, and the 4 that differ join on a user display name,
+  whose histogram is left out of the file. (At the target of 100 a fresh `ANALYZE` changed the
+  costs of all 300 queries.) Keep autovacuum off for the tables, or it will re-analyze them.
 - **Queries that never finish**: no setting makes the join-product queries finish
   (`queries/readme.md`, section 2); they are excluded from the set.
 - **`compute_query_id`**: any value except `off` works for pg_stat_statements. The runs used

@@ -83,19 +83,25 @@ once and saved in `schema/statistics.sql` (with `export-stats.sh`, which uses
 by default and checks that every entry was accepted. `STATS=analyze ./prepare.sh` collects new
 statistics instead.
 
-The saved set comes from the database of the runs in this repository: `VACUUM (ANALYZE)`
-right after the load, `default_statistics_target = 100`. Measured on 300 queries of the set:
+The saved set was taken with `default_statistics_target = 1000`: `VACUUM (ANALYZE)` right after
+a load by `STATS=analyze ./prepare.sh`, which sets that target. At the default of 100 `ANALYZE`
+reads 30,000 rows, 3-12% of the large tables, and underestimates the number of distinct values
+of the foreign-key columns 2-6 times; `postgres-settings.md` has the numbers. Measured on 301
+queries of the set, compared with the database the file was taken from:
 
-| Database | Same plan shape as the original | Same plan with costs |
+| Database | Same plan shape | Same plan with costs |
 |---|---|---|
-| Restored from `schema/statistics.sql` | 299 of 300 | 298 of 300 |
-| Fresh `ANALYZE` of the same data | 291 of 300 | 0 of 300 |
+| Restored from `schema/statistics.sql` | 297 of 301 | 296 of 301 |
+| Fresh `ANALYZE` of the same data, target 1000 | 295 of 301 | 180 of 301 |
+
+The main run and the runs on the big machine, whose results `queries/readme.md` lists, were made
+with an earlier set taken at the target of 100 (`schema/statistics.sql` up to commit 16f155cf).
 
 The file contains values from the data (most-common values and histogram bounds). For columns
 with personal data or free text (user names, locations, profile text, post and comment
 bodies), only the scalar statistics are kept, so no such value is in the repository. Queries
-that filter on these columns can plan differently from the original runs: the one differing
-plan above is such a query.
+that filter or join on these columns can plan differently from the original database: the 4
+differing plans above all join on a user display name.
 
 ### 3. Run: `./run.sh`
 

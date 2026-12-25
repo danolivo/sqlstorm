@@ -23,10 +23,12 @@ pg_dump --statistics-only -f "$tmp"
 server=$(psql -X -Atc "SELECT version()")
 analyzed=$(psql -X -Atc "SELECT max(greatest(last_analyze, last_autoanalyze)) FROM pg_stat_user_tables")
 collate=$(psql -X -Atc "SELECT datcollate FROM pg_database WHERE datname = current_database()")
+# The longest histogram has target + 1 bounds: that is the target the statistics were taken with.
+target=$(psql -X -Atc "SELECT max(array_length(histogram_bounds, 1)) - 1 FROM pg_stats WHERE schemaname = 'public'")
 
-python3 - "$tmp" "$OUT" "$server" "$analyzed" "$collate" <<'EOF'
+python3 - "$tmp" "$OUT" "$server" "$analyzed" "$collate" "$target" <<'EOF'
 import re, sys
-src, out, server, analyzed, collate = sys.argv[1:]
+src, out, server, analyzed, collate, target = sys.argv[1:]
 PRIVATE = {
     ('users', 'displayname'), ('users', 'location'), ('users', 'aboutme'), ('users', 'websiteurl'),
     ('posts', 'body'), ('posts', 'ownerdisplayname'), ('posts', 'lasteditordisplayname'),
@@ -88,7 +90,7 @@ body = ''.join(out_parts)
 head = f"""--
 -- Planner statistics of the SQLStorm StackOverflow DBA database, restored by prepare.sh.
 -- Taken with pg_dump --statistics-only from: {server}
--- Statistics collected by VACUUM (ANALYZE) right after the load, default_statistics_target = 100,
+-- Statistics collected by VACUUM (ANALYZE) right after the load, default_statistics_target = {target},
 -- last analyze at {analyzed}. Database collation: {collate}.
 -- Most-common values and histograms removed for (personal or free-text columns):
 --   {', '.join(sorted(stripped))}
