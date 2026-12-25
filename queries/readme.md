@@ -1,13 +1,13 @@
 # SQLStorm v1.0 StackOverflow queries for PostgreSQL
 
-This folder holds 17723 of the 18251 queries of SQLStorm v1.0 for the StackOverflow dataset (`v1.0/stackoverflow/queries` in [ClickHouse/SQLStorm](https://github.com/ClickHouse/SQLStorm), commit `b3bb0b9679`). A query is here only if it has run to completion on PostgreSQL (master `0035d0116fe`, 20devel) against the StackOverflow DBA dataset (1 GB) without an error. File names are the original query numbers.
+This folder holds 17731 of the 18251 queries of SQLStorm v1.0 for the StackOverflow dataset (`v1.0/stackoverflow/queries` in [ClickHouse/SQLStorm](https://github.com/ClickHouse/SQLStorm), commit `b3bb0b9679`). A query is here only if it has run to completion on PostgreSQL (master `0035d0116fe`, 20devel) against the StackOverflow DBA dataset (1 GB) without an error. File names are the original query numbers.
 
 | Group | Queries |
 |---|---|
 | Run as is | 17639 |
-| Fixed for PostgreSQL (section 1) | 84 |
+| Fixed for PostgreSQL (section 1) | 92 |
 | Excluded (section 2) | 12 |
-| Not yet verified, not in the folder (section 3) | 516 |
+| Not yet verified, not in the folder (section 3) | 508 |
 
 Of the queries run as is, 113 need more than 10 GB of temporary files with `work_mem = 64MB`; they completed with `work_mem = 1GB` and no `temp_file_limit` (see `../postgres-settings.md`): 787, 897, 945, 1108, 1364, 1552, 1586, 1670, 2873, 3033, 3066, 3864, 4467, 4645, 5047, 5080, 5086, 5250, 5735, 6056, 6286, 6307, 6511, 6596, 6946, 6978, 7124, 7241, 7255, 7340, 7564, 7742, 8158, 8194, 8198, 8456, 8713, 8924, 9253, 9947, 9982, 10046, 10059, 10145, 10340, 10355, 10362, 10595, 10976, 11025, 11047, 11302, 11334, 11429, 11503, 11580, 11585, 11599, 11637, 11745, 11856, 11863, 11925, 12468, 12661, 12812, 12966, 13027, 13098, 13121, 13470, 13676, 13703, 14159, 14202, 14243, 14383, 14413, 14577, 14882, 20455, 20612, 21544, 22142, 22318, 22470, 22610, 22839, 22931, 23919, 24414, 24858, 24906, 25056, 25314, 25730, 25971, 26567, 26992, 27157, 27200, 27438, 27837, 28054, 28486, 28492, 30216, 30557, 30701, 31545, 31611, 32257, 33374.
 
@@ -69,21 +69,28 @@ The query keeps its number; the change is the smallest one that makes it valid f
 | 21631 | LLM: nonexistent column -> schema column |
 | 22040 | dialect: round(double, int) -> cast to numeric |
 | 22196 | dialect: round(double, int) -> cast to numeric |
+| 22201 | dialect: string_agg without separator |
 | 22699 | dialect: string_agg without separator |
+| 23558 | free-text `PostHistory.Comment` cast to `int`; compared as text |
 | 23615 | dialect: string_agg without separator |
 | 23978 | dialect: string_agg without separator |
 | 24333 | dialect: string_agg without separator |
 | 24379 | LLM: correlated FROM subquery -> LATERAL |
 | 24833 | LLM: nonexistent column -> schema column |
 | 25041 | LLM: SRF in window -> LATERAL unnest |
+| 25084 | LLM: SRF in window -> LATERAL unnest |
+| 25566 | LLM: correlated FROM subquery -> LATERAL |
 | 25642 | LLM: correlated FROM subquery -> LATERAL |
 | 26260 | dialect: round(double, int) -> cast to numeric |
 | 26415 | LLM: nonexistent column -> schema column |
 | 26678 | dialect: round(double, int) -> cast to numeric |
 | 27165 | LLM: nonexistent column -> schema column |
+| 27182 | `<a><b><c>` split on `><` gives `<a`, `b`, `c>`, then two characters cut from every element (negative length on one-letter tags); the inner part is split instead |
 | 27305 | LLM: nonexistent column -> schema column |
 | 27431 | LLM: SRF in window -> LATERAL unnest |
 | 27662 | dialect: round(double, int) -> cast to numeric |
+| 27845 | `ARRAY_AGG` over per-post tag arrays of different lengths; tags unnested first, question count made `COUNT(DISTINCT)` |
+| 28854 | same tag split as 27182 |
 | 29207 | dialect: string_agg without separator |
 | 29656 | dialect: round(double, int) -> cast to numeric |
 | 29707 | LLM: SRF in window -> LATERAL unnest |
@@ -101,6 +108,7 @@ The query keeps its number; the change is the smallest one that makes it valid f
 | 32870 | LLM: recursive CTE in its own subquery -> predicate replaced |
 | 33357 | LLM: aggregate in recursive term -> pre-aggregated CTE |
 | 33425 | type: recursive CTE column types -> cast |
+| 34941 | dialect: string_agg without separator |
 
 ## 2. Excluded queries
 
@@ -127,4 +135,4 @@ These are not in the folder yet. They are added once they have run to completion
 
 **Need more than 10 GB of temporary files; running with `work_mem = 1GB`** (3): 30777, 31571, 32286
 
-**Fixed, verification run in progress** (15): 22201, 22902, 23558, 24482, 25084, 25549, 25566, 25984, 27182, 27497, 27845, 28559, 28854, 29655, 34941
+**Fixed, verification run in progress** (7): 22902, 24482, 25549, 25984, 27497, 28559, 29655

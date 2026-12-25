@@ -13724,6 +13724,7 @@ query,status,rule,note
 22197,as_is,,
 22199,as_is,,
 22200,rewritten,groupby_fd,p.AcceptedAnswerId
+22201,as_is,,
 22203,as_is,,
 22205,as_is,,
 22209,as_is,,
@@ -14186,6 +14187,7 @@ query,status,rule,note
 23550,as_is,,
 23553,as_is,,
 23557,as_is,,
+23558,as_is,,
 23560,rewritten,groupby_fd,P.CreationDate
 23562,as_is,,
 23565,as_is,,
@@ -14727,6 +14729,7 @@ query,status,rule,note
 25072,as_is,,
 25073,as_is,,
 25080,as_is,,
+25084,as_is,,
 25089,as_is,,
 25091,as_is,,
 25094,as_is,,
@@ -14906,6 +14909,7 @@ query,status,rule,note
 25559,rewritten,groupby_fd,p.OwnerUserId
 25561,as_is,,
 25562,as_is,,
+25566,as_is,,
 25567,as_is,,
 25568,as_is,,
 25569,rewritten,groupby_fd,p.Score
@@ -15520,6 +15524,7 @@ query,status,rule,note
 27176,as_is,,
 27179,as_is,,
 27180,as_is,,
+27182,as_is,,
 27183,as_is,,
 27185,as_is,,
 27190,as_is,,
@@ -15761,6 +15766,7 @@ query,status,rule,note
 27839,as_is,,
 27842,as_is,,
 27843,as_is,,
+27845,as_is,,
 27846,as_is,,
 27847,as_is,,
 27850,as_is,,
@@ -16146,6 +16152,7 @@ query,status,rule,note
 28843,as_is,,
 28849,as_is,,
 28853,rewritten,groupby_fd,p.Title; p.Body; p.CreationDate; p.OwnerUserId; p.AnswerCount
+28854,as_is,,
 28866,as_is,,
 28867,as_is,,
 28868,rewritten,groupby_fd,p.PostTypeId
@@ -17711,6 +17718,7 @@ query,status,rule,note
 34930,as_is,,
 34931,as_is,,
 34933,as_is,,
+34941,as_is,,
 34942,as_is,,
 34943,as_is,,
 34951,as_is,,

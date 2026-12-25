@@ -100,7 +100,7 @@ builds its statistics while it loads.
 UNIFIED=1 ./build_sets.sh    # or: both systems run the same texts (the rewritten ones)
 ```
 
-Both directories, `sets/postgres/` and `sets/duckdb/`, then hold the same 17,714 queries.
+Both directories, `sets/postgres/` and `sets/duckdb/`, then hold the same 17,722 queries.
 
 ## 6. Result check
 

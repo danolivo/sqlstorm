@@ -3,7 +3,7 @@
 How the common query set of the comparison was chosen. Made with `tools/make_compat.py`; the
 result per query is in `compat.csv`, the rewritten files are in `duckdb-queries/`.
 
-Input: `danolivo/sqlstorm` (`queries/`, 17,723 files; `schema/stackoverflow_schema.sql`), DuckDB 2.0.1
+Input: `danolivo/sqlstorm` (`queries/`, 17,731 files; `schema/stackoverflow_schema.sql`), DuckDB 2.0.1
 from pip. The check is `EXPLAIN <query>` in DuckDB on the empty schema with
 `SET default_null_order = 'nulls_last_on_asc_first_on_desc'; SET integer_division = true;`,
 2 processes and a 30 s limit per query. A full run takes about a minute. No query came near the limit.
@@ -12,10 +12,10 @@ from pip. The check is `EXPLAIN <query>` in DuckDB on the empty schema with
 
 | Status | Queries |
 |---|---|
-| `as_is`: DuckDB accepts the original file | 16,381 |
+| `as_is`: DuckDB accepts the original file | 16,389 |
 | `rewritten`: accepted after a mechanical fix, still valid PostgreSQL | 1,333 |
 | `excluded` | 9 |
-| **usable on both** | **17,714 of 17,723** |
+| **usable on both** | **17,722 of 17,731** |
 
 Usable on both means DuckDB binds and plans the query, and so does PostgreSQL 16 (see the PostgreSQL
 check below). It does not yet mean the results match. That is checked on the VM with data.
