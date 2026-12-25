@@ -10,12 +10,12 @@ comes with the reason, and says whether it is a measurement or an assumption.
 
 ## Queries
 
-17,722 of the 17,731 queries in `../queries` bind and plan in both systems (DuckDB 2.0.1 with
+17,726 of the 17,735 queries in `../queries` bind and plan in both systems (DuckDB 2.0.1 with
 the settings below):
 
 | Status | Queries | Run on PostgreSQL | Run on DuckDB |
 |---|---|---|---|
-| `as_is` | 16,389 | `../queries/<n>.sql` | `../queries/<n>.sql` |
+| `as_is` | 16,393 | `../queries/<n>.sql` | `../queries/<n>.sql` |
 | `rewritten` | 1,333 | `../queries/<n>.sql` | `duckdb-queries/<n>.sql` |
 | `excluded` | 9 | not run | not run |
 

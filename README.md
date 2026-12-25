@@ -19,7 +19,7 @@ query characteristics with
 | `schema/statistics_pg<N>.sql`, `schema/statistics_c_pg<N>.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below). One file per major version of PostgreSQL (N) it was taken on; the `_c` files are for a database with the C collation (`LOCALE=C ./prepare.sh`). Now there is a set for 20 (taken on 20devel). |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
-| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,722 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, and the run procedure (`postgres-vs-duckdb/TESTING.md`: what to run, in order). PostgreSQL runs there with a trigram index on `posts.tags` (`extra_indexes.sql`). |
+| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,726 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, and the run procedure (`postgres-vs-duckdb/TESTING.md`: what to run, in order). PostgreSQL runs there with a trigram index on `posts.tags` (`extra_indexes.sql`). |
 
 ## How to reproduce the run
 
