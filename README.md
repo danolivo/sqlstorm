@@ -13,7 +13,7 @@ query characteristics with
 |---|---|
 | `queries/` | The queries, one file per query, named by the original query number. `queries/readme.md` lists which queries were fixed, which were excluded and why, and which are still being verified. |
 | `patches/fixes.diff` | Every change made to an original query. |
-| `schema/stackoverflow_schema.sql` | The schema used: SQLStorm's StackOverflow schema without the `votes.postid` foreign key. |
+| `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
 
 ## Data

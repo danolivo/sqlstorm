@@ -40,9 +40,10 @@ measure speed.
 
 ## Not set by a GUC
 
-- **Schema**: the `votes.postid -> posts` foreign key must be dropped. 12% of votes in the dump
+- **Schema**: there must be no `votes.postid -> posts` foreign key. 12% of votes in the dump
   reference posts that are not in it (deleted posts), so the load fails with the key in place.
-  See `schema/stackoverflow_schema.sql`.
+  `schema/stackoverflow_schema.sql` (the authors' published schema, unchanged) already has no such
+  key; `v1.0/stackoverflow/schema.sql` in the SQLStorm repository has it.
 - **Queries that never finish**: no setting makes the join-product queries finish
   (`queries/readme.md`, section 2); they are excluded from the set.
 - **`compute_query_id`**: any value except `off` works for pg_stat_statements. The runs used
