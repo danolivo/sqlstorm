@@ -19,7 +19,7 @@ query characteristics with
 | `schema/statistics.sql` | The planner statistics every run restores instead of running `ANALYZE`, so that all runs plan with the same statistics (see below). |
 | `schema/stackoverflow_schema.sql` | The schema used, unchanged: the file the SQLStorm authors publish next to the data (<https://db.in.tum.de/~schmidt/data/stackoverflow_schema.sql>). Unlike `v1.0/stackoverflow/schema.sql` in the SQLStorm repository, it has no `votes.postid` foreign key, so the data loads. |
 | `postgres-settings.md` | PostgreSQL settings needed for a full run and the values found to work, with the reasons. |
-| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,658 queries, 1,330 of them rewritten for DuckDB), the machine, the settings that make the two comparable, the run procedure, and a trigram-index variant for PostgreSQL. |
+| `postgres-vs-duckdb/` | Plan for comparing PostgreSQL 19 with DuckDB 2.0 on this set: the common query set (17,714 queries, 1,333 of them rewritten for DuckDB), the machine, the settings that make the two comparable, the run procedure, and a trigram-index variant for PostgreSQL. |
 
 ## How to reproduce the run
 

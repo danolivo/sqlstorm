@@ -3,7 +3,7 @@
 How the common query set of the comparison was chosen. Made with `tools/make_compat.py`; the
 result per query is in `compat.csv`, the rewritten files are in `duckdb-queries/`.
 
-Input: `danolivo/sqlstorm` (`queries/`, 17,667 files; `schema/stackoverflow_schema.sql`), DuckDB 2.0.1
+Input: `danolivo/sqlstorm` (`queries/`, 17,723 files; `schema/stackoverflow_schema.sql`), DuckDB 2.0.1
 from pip. The check is `EXPLAIN <query>` in DuckDB on the empty schema with
 `SET default_null_order = 'nulls_last_on_asc_first_on_desc'; SET integer_division = true;`,
 2 processes and a 30 s limit per query. A full run takes about a minute. No query came near the limit.
@@ -12,10 +12,10 @@ from pip. The check is `EXPLAIN <query>` in DuckDB on the empty schema with
 
 | Status | Queries |
 |---|---|
-| `as_is`: DuckDB accepts the original file | 16,328 |
-| `rewritten`: accepted after a mechanical fix, still valid PostgreSQL | 1,330 |
+| `as_is`: DuckDB accepts the original file | 16,381 |
+| `rewritten`: accepted after a mechanical fix, still valid PostgreSQL | 1,333 |
 | `excluded` | 9 |
-| **usable on both** | **17,658 of 17,667** |
+| **usable on both** | **17,714 of 17,723** |
 
 Usable on both means DuckDB binds and plans the query, and so does PostgreSQL 16 (see the PostgreSQL
 check below). It does not yet mean the results match. That is checked on the VM with data.
@@ -87,7 +87,9 @@ needed 17 to 20 columns.
 `tools/pg_check.py` runs `EXPLAIN (VERBOSE)` on the original and the rewritten text of every
 rewritten query:
 
-- **All 1,330 rewritten queries pass `EXPLAIN` on PostgreSQL**, and so do their originals. This
+- **All 1,333 rewritten queries pass `EXPLAIN` on PostgreSQL**, and so do their originals. The
+  error categories and the plan comparison below describe the first 1,330; the 3 added later
+  (34663, 34912, 34913) are `groupby_fd` rewrites and were checked on PostgreSQL 16 the same way. This
   was checked on PostgreSQL 16.16 and again on the master build (20devel) the set was validated
   on, with the same schema.
 - Plan comparison, original vs rewritten (`EXPLAIN (VERBOSE, COSTS OFF)` on empty tables in
@@ -139,6 +141,6 @@ at run time. Those need the run with data on the VM:
 - `tools/pg_check.py`: the PostgreSQL check above (needs psycopg2).
 - `compat.csv`: `query,status,rule,note`. `note` lists the added columns, or the DuckDB error for an
   excluded query.
-- `duckdb-queries/`: the 1,330 rewritten queries. The DuckDB set is these plus the `as_is` queries
+- `duckdb-queries/`: the 1,333 rewritten queries. The DuckDB set is these plus the `as_is` queries
   from `../queries`.
 - `schema_duckdb.sql`: the DDL for DuckDB.

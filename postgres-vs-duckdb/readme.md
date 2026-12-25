@@ -7,13 +7,13 @@ comes with the reason, and says whether it is a measurement or an assumption.
 
 ## Queries
 
-17,658 of the 17,667 queries in `../queries` bind and plan in both systems (DuckDB 2.0.1 with
+17,714 of the 17,723 queries in `../queries` bind and plan in both systems (DuckDB 2.0.1 with
 the settings below):
 
 | Status | Queries | Run on PostgreSQL | Run on DuckDB |
 |---|---|---|---|
-| `as_is` | 16,328 | `../queries/<n>.sql` | `../queries/<n>.sql` |
-| `rewritten` | 1,330 | `../queries/<n>.sql` | `duckdb-queries/<n>.sql` |
+| `as_is` | 16,381 | `../queries/<n>.sql` | `../queries/<n>.sql` |
+| `rewritten` | 1,333 | `../queries/<n>.sql` | `duckdb-queries/<n>.sql` |
 | `excluded` | 9 | not run | not run |
 
 `compat.csv` gives the status of each query. `compat.md` says how the set was chosen: the error
