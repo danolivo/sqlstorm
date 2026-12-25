@@ -1,0 +1,1336 @@
+--- a/131.sql
++++ b/131.sql
+@@ -42,7 +42,7 @@
+     tu.TotalQuestions,
+     tu.TotalAnswers,
+     CASE
+-        WHEN tu.TotalPosts > 0 THEN ROUND((CAST(tu.UpVotes AS FLOAT) / NULLIF((tu.UpVotes + tu.DownVotes), 0)) * 100, 2) 
++        WHEN tu.TotalPosts > 0 THEN round(((CAST(tu.UpVotes AS FLOAT) / NULLIF((tu.UpVotes + tu.DownVotes), 0)) * 100)::numeric, 2) 
+         ELSE NULL END AS UpvotePercentage
+ FROM
+     TopUsers tu
+--- a/285.sql
++++ b/285.sql
+@@ -32,7 +32,7 @@
+     COALESCE(SUM(CASE WHEN ph.Comment IS NOT NULL AND ph.PostHistoryTypeId = 10 THEN 1 ELSE 0 END), 0) AS CloseCount,
+     COALESCE(SUM(CASE WHEN ph.Comment IS NOT NULL AND ph.PostHistoryTypeId IN (11, 12) THEN 1 ELSE 0 END), 0) AS ReopenOrDeleteCount,
+     CASE 
+-        WHEN t.PostCount > 0 THEN ROUND(CAST(t.Reputation AS FLOAT) / t.PostCount, 2)
++        WHEN t.PostCount > 0 THEN round((CAST(t.Reputation AS FLOAT) / t.PostCount)::numeric, 2)
+         ELSE 0
+     END AS ReputationPerPost
+ FROM TopUsers t
+--- a/345.sql
++++ b/345.sql
+@@ -33,7 +33,7 @@
+     FROM 
+         Posts p
+     LEFT JOIN 
+-        Tags t ON t.Id = ANY(string_to_array(SUBSTRING(p.Tags FROM 2 FOR LENGTH(p.Tags) - 2), '><')::int[])
++        Tags t ON t.TagName = ANY(string_to_array(SUBSTRING(p.Tags FROM 2 FOR LENGTH(p.Tags) - 2), '><'))
+     GROUP BY 
+         p.Id, p.Tags
+ ),
+--- a/662.sql
++++ b/662.sql
+@@ -43,13 +43,11 @@
+ ClosedPosts AS (
+     SELECT 
+         ph.PostId,
+-        ph.UserId,
+-        ph.CreationDate,
+-        h.Name AS HistoryTypeName
++        ph.UserId, p.OwnerUserId AS OwnerId, ph.CreationDate, h.Name AS HistoryTypeName
+     FROM 
+         PostHistory ph
+     JOIN 
+-        PostHistoryTypes h ON ph.PostHistoryTypeId = h.Id
++        PostHistoryTypes h ON ph.PostHistoryTypeId = h.Id JOIN Posts p ON p.Id = ph.PostId
+     WHERE 
+         h.Id IN (10, 11) 
+ )
+@@ -62,7 +60,7 @@
+     rp.Title AS RecentPostTitle,
+     rp.ViewCount AS RecentPostViewCount,
+     cnt.ClosedPostsCount,
+-    COALESCE(ROUND(100.0 * cnt.ClosedPostsCount / NULLIF(um.TotalPosts, 0), 2), 0) AS ClosedPostPercentage,
++    COALESCE(round((100.0 * cnt.ClosedPostsCount / NULLIF(um.TotalPosts, 0))::numeric, 2), 0) AS ClosedPostPercentage,
+     CASE 
+         WHEN um.Reputation > 1000 THEN 'High Reputation User'
+         ELSE 'Regular User'
+--- a/947.sql
++++ b/947.sql
+@@ -33,7 +33,7 @@
+     FROM RecentPosts rp
+     LEFT JOIN Tags t ON t.ExcerptPostId = rp.PostId
+     LEFT JOIN UserReputation ur ON ur.UserId = (SELECT OwnerUserId FROM Posts WHERE Id = rp.PostId LIMIT 1)
+-    LEFT JOIN (SELECT PostId, COUNT(*) AS Count FROM Tags GROUP BY PostId) c ON c.PostId = rp.PostId
++    LEFT JOIN (SELECT ExcerptPostId AS PostId, COUNT(*) AS Count FROM Tags GROUP BY ExcerptPostId) c ON c.PostId = rp.PostId
+ )
+ SELECT 
+     pm.PostId, 
+--- a/974.sql
++++ b/974.sql
+@@ -34,7 +34,7 @@
+     SELECT 
+         p.Tags,
+         t.PostId,
+-        COALESCE(GROUP_CONCAT(DISTINCT CONCAT(b.Name, ' (', b.Class, ')')), 'No Badges') AS BadgeDetails
++        COALESCE(string_agg(DISTINCT (CONCAT(b.Name, ' (', b.Class, ')'))::text, ','), 'No Badges') AS BadgeDetails
+     FROM 
+         TopPosts t
+     LEFT JOIN 
+--- a/1033.sql
++++ b/1033.sql
+@@ -7,7 +7,7 @@
+         p.ViewCount,
+         p.AnswerCount,
+         p.CommentCount,
+-        ROW_NUMBER() OVER (PARTITION BY YEAR(p.CreationDate) ORDER BY p.Score DESC) AS PostRank
++        ROW_NUMBER() OVER (PARTITION BY EXTRACT(YEAR FROM p.CreationDate)::int ORDER BY p.Score DESC) AS PostRank
+     FROM 
+         Posts p
+     WHERE 
+--- a/1257.sql
++++ b/1257.sql
+@@ -47,6 +47,6 @@
+ LEFT JOIN UserBadges ub ON u.Id = ub.UserId
+ LEFT JOIN UserPostStats ups ON u.Id = ups.OwnerUserId
+ WHERE u.Reputation IS NOT NULL
+-GROUP BY 'All Users', 'Summary'
++
+ HAVING COUNT(u.Id) > 0
+ ORDER BY Reputation DESC;
+--- a/2002.sql
++++ b/2002.sql
+@@ -18,7 +18,7 @@
+     SELECT 
+         ph.PostId,
+         COUNT(ph.Id) AS CloseCount,
+-        STRING_AGG(DISTINCT crt.Name) AS CloseReasons
++        string_agg(DISTINCT (crt.Name)::text, ',') AS CloseReasons
+     FROM PostHistory ph
+     JOIN CloseReasonTypes crt ON ph.Comment::int = crt.Id 
+     WHERE ph.PostHistoryTypeId = 10 
+--- a/2073.sql
++++ b/2073.sql
+@@ -43,12 +43,7 @@
+     GROUP BY PostId
+ ) c ON p.Id = c.PostId
+ LEFT JOIN (
+-    SELECT 
+-        UserId,
+-        COUNT(*) AS NullCount
+-    FROM Posts
+-    WHERE Title IS NULL
+-    GROUP BY UserId
++    SELECT OwnerUserId AS UserId, COUNT(*) AS NullCount FROM Posts WHERE Title IS NULL GROUP BY OwnerUserId
+ ) NullHandling ON tu.UserId = NullHandling.UserId
+ GROUP BY tu.UserId, tu.DisplayName, tu.Reputation, tu.TotalBounty, c.CommentCount, NullHandling.NullCount
+ ORDER BY tu.Reputation DESC
+--- a/2684.sql
++++ b/2684.sql
+@@ -43,7 +43,7 @@
+     p.DownVotes,
+     p.CommentCount,
+     p.ViewCount,
+-    COALESCE(ROUND((CAST(p.UpVotes AS FLOAT) / NULLIF((p.UpVotes + p.DownVotes), 0)) * 100, 2), 0) AS ApprovalRate,
++    COALESCE(round(((CAST(p.UpVotes AS FLOAT) / NULLIF((p.UpVotes + p.DownVotes), 0)) * 100)::numeric, 2), 0) AS ApprovalRate,
+     p.Reputation,
+     p.ContributorLevel,
+     CASE 
+--- a/2890.sql
++++ b/2890.sql
+@@ -15,8 +15,7 @@
+         Comments c ON p.Id = c.PostId
+     LEFT JOIN 
+         Votes v ON p.Id = v.PostId
+-    LEFT JOIN 
+-        (SELECT unnest(string_to_array(SUBSTRING(p.Tags, 2, LENGTH(p.Tags) - 2), '><')) AS TagName) AS t ON true
++    LEFT JOIN LATERAL (SELECT unnest(string_to_array(SUBSTRING(p.Tags, 2, LENGTH(p.Tags) - 2), '><')) AS TagName) AS t ON true
+     WHERE 
+         p.CreationDate >= CAST('2024-10-01 12:34:56' AS TIMESTAMP) - INTERVAL '1 year'
+     GROUP BY 
+--- a/3760.sql
++++ b/3760.sql
+@@ -66,10 +66,10 @@
+ JOIN 
+     PostStatistics PS ON U.UserId = PS.PostId
+ JOIN 
+-    (SELECT UserId, AVG(Score) AS AvgPostScore
++    (SELECT OwnerUserId AS UserId, AVG(Score) AS AvgPostScore
+      FROM Posts 
+      WHERE CreationDate >= cast('2024-10-01' as date) - INTERVAL '2 years'
+-     GROUP BY UserId) S ON U.UserId = S.UserId
++     GROUP BY OwnerUserId) S ON U.UserId = S.UserId
+ WHERE 
+     PS.TotalVotes > 5
+ ORDER BY 
+--- a/3898.sql
++++ b/3898.sql
+@@ -72,7 +72,7 @@
+     COALESCE(tp.DownVotes, 0) AS TotalDownVotes,
+     CASE 
+         WHEN tp.AverageViewCount IS NULL THEN 'No views available'
+-        ELSE 'Average views - ' || ROUND(tp.AverageViewCount, 2)::text 
++        ELSE 'Average views - ' || round((tp.AverageViewCount)::numeric, 2)::text 
+     END AS AverageViewText
+ FROM 
+     TopPosts tp
+@@ -89,7 +89,5 @@
+     NULL AS AverageViewText
+ FROM 
+     TopPosts
+-GROUP BY 
+-    NULL
+ ORDER BY 
+     TotalVotes DESC NULLS LAST;
+--- a/4075.sql
++++ b/4075.sql
+@@ -39,7 +39,7 @@
+     JOIN 
+         Users u ON ub.UserId = u.Id
+     JOIN 
+-        (SELECT Id, Name FROM PostHistoryTypes WHERE Class = 1) b ON ub.Name = b.Name
++        (SELECT DISTINCT Name FROM Badges WHERE Class = 1) b ON ub.Name = b.Name
+     GROUP BY 
+         ub.UserId
+ )
+--- a/4371.sql
++++ b/4371.sql
+@@ -20,8 +20,7 @@
+ ClosedPosts AS (
+     SELECT 
+         p.Id AS PostId,
+-        p.Title,
+-        PH.CreationDate AS ClosedDate,
++        p.Title, p.OwnerUserId AS UserId, PH.CreationDate AS ClosedDate,
+         EXTRACT(EPOCH FROM (PH.CreationDate - p.CreationDate)) / 60 AS DurationUntilClosed
+     FROM 
+         Posts p
+--- a/4435.sql
++++ b/4435.sql
+@@ -52,13 +52,7 @@
+             PostId
+     ) CNT ON P.Id = CNT.PostId
+     LEFT JOIN (
+-        SELECT
+-            PostId,
+-            AVG(ViewCount) AS AvgViewCount
+-        FROM 
+-            Posts
+-        GROUP BY 
+-            PostId
++        SELECT Id AS PostId, AVG(ViewCount) AS AvgViewCount FROM Posts GROUP BY Id
+     ) AV ON P.Id = AV.PostId
+     WHERE 
+         P.CreationDate >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+--- a/5114.sql
++++ b/5114.sql
+@@ -52,7 +52,7 @@
+     U.GoldBadges,
+     U.SilverBadges,
+     U.BronzeBadges,
+-    COALESCE(ROUND((CAST(U.Upvotes AS FLOAT) / NULLIF(U.PostCount, 0)) * 100, 2), 0) AS UpvotePercentage
++    COALESCE(round(((CAST(U.Upvotes AS FLOAT) / NULLIF(U.PostCount, 0)) * 100)::numeric, 2), 0) AS UpvotePercentage
+ FROM 
+     TopUsers U
+ ORDER BY 
+--- a/5919.sql
++++ b/5919.sql
+@@ -20,7 +20,7 @@
+         LEFT JOIN Votes v ON v.PostId = p.Id
+         LEFT JOIN Users u ON p.OwnerUserId = u.Id
+         LEFT JOIN PostTypes pt ON p.PostTypeId = pt.Id
+-        LEFT JOIN (SELECT UNNEST(string_to_array(p.Tags, '<>')) AS TagName) AS t ON TRUE
++        LEFT JOIN LATERAL (SELECT UNNEST(string_to_array(p.Tags, '<>')) AS TagName) AS t ON TRUE
+     WHERE 
+         p.CreationDate > TIMESTAMP '2024-10-01 12:34:56' - INTERVAL '1 year'
+     GROUP BY 
+--- a/7686.sql
++++ b/7686.sql
+@@ -27,7 +27,7 @@
+         rp.UpVotes,
+         rp.DownVotes,
+         CASE 
+-            WHEN rp.AnswerCount > 0 THEN ROUND(CAST(rp.UpVotes AS FLOAT) / (rp.UpVotes + rp.DownVotes) * 100, 2)
++            WHEN rp.AnswerCount > 0 THEN round((CAST(rp.UpVotes AS FLOAT) / (rp.UpVotes + rp.DownVotes) * 100)::numeric, 2)
+             ELSE 0 
+         END AS UpVotePercentage
+     FROM 
+--- a/7863.sql
++++ b/7863.sql
+@@ -42,7 +42,7 @@
+     t.UpVotes,
+     t.DownVotes,
+     CASE 
+-        WHEN t.UpVotes + t.DownVotes > 0 THEN ROUND(CAST(t.UpVotes AS FLOAT) / (t.UpVotes + t.DownVotes) * 100, 2)
++        WHEN t.UpVotes + t.DownVotes > 0 THEN round((CAST(t.UpVotes AS FLOAT) / (t.UpVotes + t.DownVotes) * 100)::numeric, 2)
+         ELSE 0 
+     END AS UpvotePercentage
+ FROM 
+--- a/7889.sql
++++ b/7889.sql
+@@ -14,8 +14,7 @@
+         Users u ON p.OwnerUserId = u.Id
+     LEFT JOIN 
+         Votes v ON p.Id = v.PostId AND v.VoteTypeId IN (2, 3) 
+-    LEFT JOIN 
+-        (SELECT DISTINCT unnest(string_to_array(p.Tags, '><')) AS tag_name) AS tag_name ON TRUE
++    LEFT JOIN LATERAL (SELECT DISTINCT unnest(string_to_array(p.Tags, '><')) AS tag_name) AS tag_name ON TRUE
+     LEFT JOIN 
+         Tags t ON t.TagName = TRIM(BOTH '<>' FROM tag_name)
+     WHERE 
+--- a/8195.sql
++++ b/8195.sql
+@@ -15,8 +15,7 @@
+         Comments c ON p.Id = c.PostId
+     LEFT JOIN 
+         Votes v ON p.Id = v.PostId AND v.VoteTypeId = 2 
+-    LEFT JOIN 
+-        (SELECT UNNEST(string_to_array(p.Tags, '><')) AS TagName) AS t ON TRUE
++    LEFT JOIN LATERAL (SELECT UNNEST(string_to_array(p.Tags, '><')) AS TagName) AS t ON TRUE
+     GROUP BY 
+         p.Id, p.Title, p.CreationDate, p.Score, p.PostTypeId
+ )
+--- a/8331.sql
++++ b/8331.sql
+@@ -41,8 +41,8 @@
+     tu.AnswerCount,
+     tu.TotalUpVotes,
+     tu.TotalDownVotes,
+-    COALESCE(ROUND(((CAST(tu.TotalUpVotes AS FLOAT) / NULLIF(tu.TotalPosts, 0)) * 100), 2), 0) AS UpVotePercentage,
+-    COALESCE(ROUND(((CAST(tu.TotalDownVotes AS FLOAT) / NULLIF(tu.TotalPosts, 0)) * 100), 2), 0) AS DownVotePercentage,
++    COALESCE(round((((CAST(tu.TotalUpVotes AS FLOAT) / NULLIF(tu.TotalPosts, 0)) * 100))::numeric, 2), 0) AS UpVotePercentage,
++    COALESCE(round((((CAST(tu.TotalDownVotes AS FLOAT) / NULLIF(tu.TotalPosts, 0)) * 100))::numeric, 2), 0) AS DownVotePercentage,
+     (SELECT STRING_AGG(t.TagName, ', ') 
+      FROM Tags t 
+      JOIN Posts p ON t.WikiPostId = p.Id 
+--- a/8402.sql
++++ b/8402.sql
+@@ -31,8 +31,7 @@
+         ARRAY_AGG(DISTINCT T.TagName) AS Tags
+     FROM 
+         Posts P
+-    LEFT JOIN 
+-        (SELECT DISTINCT unnest(regexp_split_to_array(P.Tags, '[><]')) AS TagName) AS T ON TRUE
++    LEFT JOIN LATERAL (SELECT DISTINCT unnest(regexp_split_to_array(P.Tags, '[><]')) AS TagName) AS T ON TRUE
+     WHERE 
+         P.CreationDate > (CAST('2024-10-01 12:34:56' AS TIMESTAMP) - INTERVAL '1 year')
+     GROUP BY 
+--- a/8867.sql
++++ b/8867.sql
+@@ -44,7 +44,7 @@
+     tp.CommentCount,
+     tp.UpVotes,
+     tp.DownVotes,
+-    ROUND(CAST(tp.UpVotes AS FLOAT) / NULLIF(tp.UpVotes + tp.DownVotes, 0), 2) AS UpVoteRatio,
++    round((CAST(tp.UpVotes AS FLOAT) / NULLIF(tp.UpVotes + tp.DownVotes, 0))::numeric, 2) AS UpVoteRatio,
+     SUM(b.Class) AS TotalBadges
+ FROM 
+     TopPosts tp
+--- a/9334.sql
++++ b/9334.sql
+@@ -40,13 +40,7 @@
+     TopUsers T
+ LEFT JOIN 
+     (SELECT 
+-        UserId,
+-        SUM(UpVotes) AS SumUpVotes,
+-        SUM(DownVotes) AS SumDownVotes
+-    FROM 
+-        Users
+-    GROUP BY 
+-        UserId) S ON T.UserId = S.UserId
++        Id AS UserId, SUM(UpVotes) AS SumUpVotes, SUM(DownVotes) AS SumDownVotes FROM Users GROUP BY Id) S ON T.UserId = S.UserId
+ LEFT JOIN 
+     (SELECT 
+         UserId,
+--- a/9638.sql
++++ b/9638.sql
+@@ -61,7 +61,7 @@
+     ps.UpVotes,
+     ps.DownVotes,
+     ps.OwnerReputation,
+-    ROUND((CAST(ps.UpVotes AS FLOAT) / NULLIF(ps.UpVotes + ps.DownVotes, 0)) * 100, 2) AS UpvotePercentage
++    round(((CAST(ps.UpVotes AS FLOAT) / NULLIF(ps.UpVotes + ps.DownVotes, 0)) * 100)::numeric, 2) AS UpvotePercentage
+ FROM 
+     PostStats ps
+ ORDER BY 
+--- a/9995.sql
++++ b/9995.sql
+@@ -57,7 +57,7 @@
+     tp.CommentCount,
+     COALESCE(tp.Upvotes, 0) AS Upvotes,
+     COALESCE(tp.Downvotes, 0) AS Downvotes,
+-    ROUND((COALESCE(tp.Upvotes, 0)::FLOAT / NULLIF(COALESCE(tp.Upvotes, 0) + COALESCE(tp.Downvotes, 0), 0)) * 100, 2) AS UpvotePercentage
++    round(((COALESCE(tp.Upvotes, 0)::FLOAT / NULLIF(COALESCE(tp.Upvotes, 0) + COALESCE(tp.Downvotes, 0), 0)) * 100)::numeric, 2) AS UpvotePercentage
+ FROM 
+     TopPosts tp
+ ORDER BY 
+--- a/10875.sql
++++ b/10875.sql
+@@ -26,7 +26,7 @@
+     u.Answers,
+     u.UpVotes,
+     u.DownVotes,
+-    COALESCE(ROUND((CAST(u.UpVotes AS FLOAT) / NULLIF(u.TotalPosts, 0)) * 100, 2), 0) AS UpvotePercentage  
++    COALESCE(round(((CAST(u.UpVotes AS FLOAT) / NULLIF(u.TotalPosts, 0)) * 100)::numeric, 2), 0) AS UpvotePercentage  
+ FROM 
+     UserPostStats u
+ ORDER BY 
+--- a/11017.sql
++++ b/11017.sql
+@@ -1,4 +1,4 @@
+ 
+ SELECT 'Total Posts', COUNT(*) 
+ FROM Posts
+-GROUP BY 'Total Posts';
++;
+--- a/11718.sql
++++ b/11718.sql
+@@ -18,8 +18,7 @@
+     Comments c ON p.Id = c.PostId
+ LEFT JOIN 
+     Votes v ON p.Id = v.PostId
+-LEFT JOIN 
+-    (SELECT UNNEST(string_to_array(p.Tags, ',')) AS TagName) AS t ON TRUE
++LEFT JOIN LATERAL (SELECT UNNEST(string_to_array(p.Tags, ',')) AS TagName) AS t ON TRUE
+ WHERE 
+     p.PostTypeId = 1 
+ GROUP BY 
+--- a/13099.sql
++++ b/13099.sql
+@@ -32,7 +32,7 @@
+     ua.TotalQuestions,
+     ua.TotalAnswers,
+     COALESCE(NULLIF(ua.TotalQuestions, 0), 1) AS SafeQuestionCount,
+-    ROUND((ua.TotalPosts * 1.0 / NULLIF(SafeQuestionCount, 0)), 2) AS PostsPerQuestion
++    round(((ua.TotalPosts * 1.0 / NULLIF(COALESCE(NULLIF(ua.TotalQuestions, 0), 1), 0)))::numeric, 2) AS PostsPerQuestion
+ FROM 
+     UserActivity ua
+ ORDER BY 
+--- a/16303.sql
++++ b/16303.sql
+@@ -15,7 +15,7 @@
+ LEFT JOIN 
+     (SELECT PostId, COUNT(*) AS CommentCount FROM Comments GROUP BY PostId) C ON P.Id = C.PostId
+ LEFT JOIN 
+-    (SELECT PostId, STRING_AGG(TagName, ', ') AS TagName FROM Tags GROUP BY PostId) T ON P.Id = T.PostId
++    (SELECT ExcerptPostId AS PostId, STRING_AGG(TagName, ', ') AS TagName FROM Tags GROUP BY ExcerptPostId) T ON P.Id = T.PostId
+ WHERE 
+     P.PostTypeId = 1  
+ GROUP BY 
+--- a/18900.sql
++++ b/18900.sql
+@@ -15,7 +15,7 @@
+ LEFT JOIN 
+     (SELECT PostId, COUNT(*) AS CommentCount FROM Comments GROUP BY PostId) c ON p.Id = c.PostId
+ LEFT JOIN 
+-    (SELECT PostId, STRING_AGG(TagName, ', ') AS TagName FROM Tags t JOIN Posts p ON t.ExcerptPostId = p.Id GROUP BY PostId) t ON p.Id = t.PostId
++    (SELECT p.Id AS PostId, STRING_AGG(TagName, ', ') AS TagName FROM Tags t JOIN Posts p ON t.ExcerptPostId = p.Id GROUP BY p.Id) t ON p.Id = t.PostId
+ WHERE 
+     p.PostTypeId = 1
+ GROUP BY 
+--- a/20014.sql
++++ b/20014.sql
+@@ -70,8 +70,7 @@
+     PostDetails pd
+ LEFT JOIN 
+     (SELECT 
+-         PostId, 
+-         UNNEST(STRING_TO_ARRAY(SUBSTRING(Tags, 2, LENGTH(Tags) - 2), '><')) AS TagName
++         Id AS PostId, UNNEST(STRING_TO_ARRAY(SUBSTRING(Tags, 2, LENGTH(Tags) - 2), '><')) AS TagName
+      FROM 
+          Posts) t ON pd.PostId = t.PostId
+ GROUP BY 
+--- a/20403.sql
++++ b/20403.sql
+@@ -60,7 +60,7 @@
+     u.GoldBadges,
+     u.SilverBadges,
+     u.BronzeBadges,
+-    COALESCE(ROUND((CAST(u.PositivePosts AS FLOAT) / NULLIF(u.TotalPosts, 0)) * 100, 2), 0) AS PositivePostPercentage,
++    COALESCE(round(((CAST(u.PositivePosts AS FLOAT) / NULLIF(u.TotalPosts, 0)) * 100)::numeric, 2), 0) AS PositivePostPercentage,
+     CASE 
+         WHEN u.ReputationRank <= 10 THEN 'Top Contributor'
+         WHEN u.ReputationRank BETWEEN 11 AND 50 THEN 'Active User'
+--- a/20471.sql
++++ b/20471.sql
+@@ -47,7 +47,7 @@
+     u.TotalPosts,
+     CASE 
+         WHEN u.TotalPosts = 0 THEN NULL 
+-        ELSE ROUND((CAST(u.TotalUpVotes AS FLOAT) / NULLIF(u.TotalPosts, 0)) * 100, 2) 
++        ELSE round(((CAST(u.TotalUpVotes AS FLOAT) / NULLIF(u.TotalPosts, 0)) * 100)::numeric, 2) 
+     END AS UpVotePercentage,
+     CASE 
+         WHEN u.Reputation >= 1000 THEN 'Veteran' 
+--- a/20630.sql
++++ b/20630.sql
+@@ -32,7 +32,7 @@
+     LEFT JOIN 
+         (SELECT pt.PostId, t.TagName, COUNT(t.TagName) AS TagCount
+          FROM 
+-             (SELECT PostId, unnest(string_to_array(Tags, '><')) AS TagName FROM Posts) pt
++             (SELECT Id AS PostId, unnest(string_to_array(Tags, '><')) AS TagName FROM Posts) pt
+          JOIN 
+              Tags t ON pt.TagName = t.TagName
+          GROUP BY pt.PostId, t.TagName
+--- a/21022.sql
++++ b/21022.sql
+@@ -65,5 +65,5 @@
+ HAVING 
+     COUNT(rp.PostId) > 5
+ ORDER BY 
+-    NumberOfTopPosts DESC, TotalUpVotes - TotalDownVotes DESC
++    NumberOfTopPosts DESC, SUM(COALESCE(pv.UpVotes, 0)) - SUM(COALESCE(pv.DownVotes, 0)) DESC
+ LIMIT 10;
+--- a/21064.sql
++++ b/21064.sql
+@@ -58,11 +58,7 @@
+     LEFT JOIN 
+         UserBadges ub ON ps.PostID = ub.UserId 
+     LEFT JOIN (
+-        SELECT DISTINCT 
+-            UserId,
+-            Reputation 
+-        FROM 
+-            Users
++        SELECT DISTINCT Id AS UserId, Reputation FROM Users
+         WHERE 
+             Location IS NOT NULL AND Location != ''
+     ) ua ON 1=1  
+--- a/21260.sql
++++ b/21260.sql
+@@ -49,6 +49,6 @@
+ JOIN PostWithTags pt ON pt.PostId = pwh.PostId
+ JOIN Users u ON u.Id = ups.UserId
+ WHERE ups.TotalVotes > 0 
+-AND (pt.TagsArray @> ARRAY['sql'] OR pt.TagsArray @> ARRAY['database'])
++AND (pt.TagsArray @> ARRAY['sql']::varchar[] OR pt.TagsArray @> ARRAY['database']::varchar[])
+ ORDER BY NetVotes DESC, u.Reputation DESC
+ LIMIT 20;
+--- a/21310.sql
++++ b/21310.sql
+@@ -31,9 +31,9 @@
+ PostHistoryOverview AS (
+     SELECT 
+         ph.PostId,
+-        MAX(CASE WHEN ph.PostHistoryTypeId = 10 THEN TRUE ELSE FALSE END) AS IsClosed,
+-        MAX(CASE WHEN ph.PostHistoryTypeId = 11 THEN TRUE ELSE FALSE END) AS IsReopened,
+-        MAX(CASE WHEN ph.PostHistoryTypeId IN (12, 13) THEN TRUE ELSE FALSE END) AS IsDeleted 
++        BOOL_OR(CASE WHEN ph.PostHistoryTypeId = 10 THEN TRUE ELSE FALSE END) AS IsClosed,
++        BOOL_OR(CASE WHEN ph.PostHistoryTypeId = 11 THEN TRUE ELSE FALSE END) AS IsReopened,
++        BOOL_OR(CASE WHEN ph.PostHistoryTypeId IN (12, 13) THEN TRUE ELSE FALSE END) AS IsDeleted 
+     FROM 
+         PostHistory ph
+     GROUP BY 
+--- a/21631.sql
++++ b/21631.sql
+@@ -20,8 +20,7 @@
+     SELECT 
+         PH.PostId,
+         PH.PostHistoryTypeId,
+-        PH.Comment,
+-        P.CreationDate,
++        PH.Comment, P.OwnerUserId AS UserId, P.CreationDate,
+         COALESCE(NULLIF(PH.Comment, ''), 'No Close Reason') AS CloseReason
+     FROM 
+         PostHistory PH
+--- a/22040.sql
++++ b/22040.sql
+@@ -51,7 +51,7 @@
+     TU.TotalPosts,
+     TU.TotalUpVotes,
+     TU.TotalDownVotes,
+-    ROUND(COALESCE((CAST(TU.TotalUpVotes AS FLOAT) / NULLIF(TU.TotalPosts, 0)) * 100, 0), 2) AS UpvotePercentage,
++    round((COALESCE((CAST(TU.TotalUpVotes AS FLOAT) / NULLIF(TU.TotalPosts, 0)) * 100, 0))::numeric, 2) AS UpvotePercentage,
+     (
+         SELECT STRING_AGG(DISTINCT P.Title, ', ') 
+         FROM Posts P 
+--- a/22196.sql
++++ b/22196.sql
+@@ -13,7 +13,7 @@
+         P.Id AS PostId,
+         P.Title,
+         COALESCE(P.AcceptedAnswerId, -1) AS AcceptedAnswerId,
+-        COALESCE(ROUND(CAST(P.ViewCount AS FLOAT) / NULLIF(P.AnswerCount, 0), 2), 0) AS ViewPerAnswer,
++        COALESCE(round((CAST(P.ViewCount AS FLOAT) / NULLIF(P.AnswerCount, 0))::numeric, 2), 0) AS ViewPerAnswer,
+         P.CreationDate,
+         MIN(P.CreationDate) OVER (PARTITION BY P.OwnerUserId) AS FirstPostDate,
+         P.OwnerUserId
+--- a/22201.sql
++++ b/22201.sql
+@@ -62,7 +62,7 @@
+     UE.UpvoteCount,
+     UE.DownvoteCount,
+     (SELECT COUNT(*) FROM EnhancedPosts EP WHERE EP.Rank = 1 AND EP.PostId IS NOT NULL) AS TopPostCount,
+-    STRING_AGG(DISTINCT CASE WHEN UE.ScoreCategory = 'Good' THEN UE.PostTitle END) AS GoodPosts,
++    string_agg(DISTINCT (CASE WHEN UE.ScoreCategory = 'Good' THEN UE.PostTitle END)::text, ',') AS GoodPosts,
+     COUNT(DISTINCT UE.PostTitle) AS TotalEngagedPosts,
+     COALESCE(NULLIF(NULLIF(MAX(UE.DownvoteCount), 0), NULL), 0) AS NegativeEngagementLevel
+ FROM UserEngagement UE
+--- a/22699.sql
++++ b/22699.sql
+@@ -65,7 +65,7 @@
+     fu.AvgScore,
+     fu.UserStatus,
+     fu.ScoreStatus,
+-    STRING_AGG(DISTINCT pt.Name) AS PostTypes
++    string_agg(DISTINCT (pt.Name)::text, ',') AS PostTypes
+ FROM FilteredUsers fu
+ LEFT JOIN Posts p ON fu.UserId = p.OwnerUserId
+ LEFT JOIN PostTypes pt ON p.PostTypeId = pt.Id
+--- a/22902.sql
++++ b/22902.sql
+@@ -52,7 +52,7 @@
+     p.LastClosedReopenedDate,
+     CASE 
+         WHEN pt.TotalUpVotes IS NULL OR pt.TotalPosts = 0 THEN 0 
+-        ELSE ROUND((pt.TotalUpVotes::float / (pt.TotalPosts + 1)) * 100, 2) 
++        ELSE round(((pt.TotalUpVotes::float / (pt.TotalPosts + 1)) * 100)::numeric, 2) 
+     END AS UpVotePercentage
+ FROM 
+     Users u
+--- a/23615.sql
++++ b/23615.sql
+@@ -32,7 +32,7 @@
+     SELECT 
+         ph.PostId,
+         MAX(CASE WHEN pht.Name = 'Post Closed' THEN ph.CreationDate END) AS LastClosedDate,
+-        STRING_AGG(DISTINCT COALESCE(ph.Comment, '')) AS CloseComments
++        string_agg(DISTINCT (COALESCE(ph.Comment, ''))::text, ',') AS CloseComments
+     FROM 
+         PostHistory ph
+     JOIN 
+--- a/23978.sql
++++ b/23978.sql
+@@ -43,7 +43,7 @@
+ PostHistorySummary AS (
+     SELECT 
+         ph.PostId,
+-        STRING_AGG(DISTINCT pht.Name) AS HistoryTypes,
++        string_agg(DISTINCT (pht.Name)::text, ',') AS HistoryTypes,
+         COUNT(ph.Id) AS HistoryCount
+     FROM 
+         PostHistory ph
+--- a/24333.sql
++++ b/24333.sql
+@@ -19,7 +19,7 @@
+            MAX(ph.CreationDate) AS LastChange,
+            COUNT(*) FILTER (WHERE ph.PostHistoryTypeId IN (10, 11)) AS ClosureCount,
+            COUNT(*) FILTER (WHERE ph.PostHistoryTypeId = 6) AS TagEdits,
+-           STRING_AGG(DISTINCT pht.Name) AS HistoryTypes
++           string_agg(DISTINCT (pht.Name)::text, ',') AS HistoryTypes
+     FROM PostHistory ph
+     JOIN PostHistoryTypes pht ON ph.PostHistoryTypeId = pht.Id
+     GROUP BY ph.PostId
+--- a/24379.sql
++++ b/24379.sql
+@@ -69,9 +69,7 @@
+     END AS EditFrequency
+ FROM 
+     FilteredPostStats fps
+-LEFT JOIN (
+-        SELECT 
+-            t.TagName, fps.Title
++LEFT JOIN LATERAL ( SELECT t.TagName, fps.Title
+         FROM 
+             Tags t
+         CROSS JOIN 
+--- a/24833.sql
++++ b/24833.sql
+@@ -44,13 +44,9 @@
+         RankedPosts RP
+     LEFT JOIN 
+         (SELECT 
+-            PostId, 
+-            STRING_AGG(TagName, ', ') AS TagName
+-         FROM 
+-            Posts,
++            Id AS PostId, STRING_AGG(TagName, ', ') AS TagName FROM Posts,
+             UNNEST(string_to_array(Tags, ',')) AS TagName
+-         GROUP BY 
+-            PostId) T ON RP.PostId = T.PostId
++         GROUP BY Id) T ON RP.PostId = T.PostId
+     WHERE 
+         RP.ViewCount >= (SELECT AVG(ViewCount) FROM Posts)  
+ )
+--- a/25041.sql
++++ b/25041.sql
+@@ -2,10 +2,7 @@
+ WITH TagCounts AS (
+     SELECT 
+         p.Id AS PostId,
+-        unnest(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')) AS TagName,
+-        COUNT(*) OVER (PARTITION BY unnest(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><'))) AS TagOccurrence
+-    FROM 
+-        Posts p
++        tag.TagName, COUNT(*) OVER (PARTITION BY tag.TagName) AS TagOccurrence FROM Posts p CROSS JOIN LATERAL unnest(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')) AS tag(TagName)
+     WHERE 
+         p.PostTypeId = 1
+ ),
+--- a/25084.sql
++++ b/25084.sql
+@@ -9,13 +9,10 @@
+         p.AcceptedAnswerId,
+         COALESCE(p.AnswerCount, 0) AS AnswerCount,
+         COALESCE((SELECT COUNT(*) FROM Comments c WHERE c.PostId = p.Id), 0) AS CommentCount,
+-        DENSE_RANK() OVER (PARTITION BY unnest(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')) ORDER BY p.CreationDate DESC) AS TagRank
++        DENSE_RANK() OVER (PARTITION BY tag.TagName ORDER BY p.CreationDate DESC) AS TagRank
+     FROM 
+         Posts p
+-    JOIN 
+-        Users u ON p.OwnerUserId = u.Id
+-    WHERE 
+-        p.PostTypeId = 1 
++    JOIN Users u ON p.OwnerUserId = u.Id CROSS JOIN LATERAL unnest(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')) AS tag(TagName) WHERE p.PostTypeId = 1 
+ ),
+ PopularTags AS (
+     SELECT 
+--- a/25566.sql
++++ b/25566.sql
+@@ -27,8 +27,7 @@
+         t.TagName
+     FROM 
+         RankedPosts rp
+-    CROSS JOIN 
+-        (SELECT DISTINCT UNNEST(string_to_array(rp.Tags, '><')) AS TagName FROM RankedPosts) t 
++    CROSS JOIN LATERAL (SELECT DISTINCT UNNEST(string_to_array(rp.Tags, '><')) AS TagName FROM RankedPosts) t 
+     WHERE 
+         rp.RankInLocation <= 5 
+ ),
+--- a/25642.sql
++++ b/25642.sql
+@@ -13,8 +13,7 @@
+         Posts p
+     JOIN 
+         PostTypes pt ON p.PostTypeId = pt.Id
+-    LEFT JOIN 
+-        (SELECT unnest(string_to_array(substring(p.Tags, 2, length(p.Tags) - 2), '><')) AS Tag) AS tagArray ON true
++    LEFT JOIN LATERAL (SELECT unnest(string_to_array(substring(p.Tags, 2, length(p.Tags) - 2), '><')) AS Tag) AS tagArray ON true
+     JOIN 
+         Tags t ON t.TagName = tagArray.Tag
+     WHERE 
+--- a/26260.sql
++++ b/26260.sql
+@@ -43,7 +43,7 @@
+     fp.Tags,
+     fp.Upvotes,
+     fp.Downvotes,
+-    ROUND(COALESCE(fp.Upvotes::FLOAT / NULLIF(fp.Upvotes + fp.Downvotes, 0), 0), 2) AS UpvoteRatio
++    round((COALESCE(fp.Upvotes::FLOAT / NULLIF(fp.Upvotes + fp.Downvotes, 0), 0))::numeric, 2) AS UpvoteRatio
+ FROM 
+     FilteredPosts fp
+ WHERE 
+--- a/26415.sql
++++ b/26415.sql
+@@ -15,10 +15,7 @@
+         Comments C ON P.Id = C.PostId
+     LEFT JOIN 
+         (SELECT 
+-            unnest(string_to_array(substring(Tags, 2, LENGTH(Tags) - 2), '><')) AS TagName,
+-            PostId 
+-         FROM 
+-            Posts) T ON P.Id = T.PostId
++            unnest(string_to_array(substring(Tags, 2, LENGTH(Tags) - 2), '><')) AS TagName, Id AS PostId FROM Posts) T ON P.Id = T.PostId
+     WHERE 
+         P.PostTypeId = 1 
+     GROUP BY 
+--- a/26678.sql
++++ b/26678.sql
+@@ -50,8 +50,8 @@
+     p.AnswerCount,
+     p.UpVotes,
+     p.DownVotes,
+-    COALESCE(ROUND((CAST(p.UpVotes AS FLOAT) / NULLIF((p.UpVotes + p.DownVotes), 0)) * 100, 2), 0) AS UpVotePercentage,
+-    COALESCE(ROUND((CAST(p.DownVotes AS FLOAT) / NULLIF((p.UpVotes + p.DownVotes), 0)) * 100, 2), 0) AS DownVotePercentage,
++    COALESCE(round(((CAST(p.UpVotes AS FLOAT) / NULLIF((p.UpVotes + p.DownVotes), 0)) * 100)::numeric, 2), 0) AS UpVotePercentage,
++    COALESCE(round(((CAST(p.DownVotes AS FLOAT) / NULLIF((p.UpVotes + p.DownVotes), 0)) * 100)::numeric, 2), 0) AS DownVotePercentage,
+     (SELECT STRING_AGG(c.Text, ' | ') 
+      FROM Comments c 
+      WHERE c.PostId = p.PostId) AS CommentSummary
+--- a/27165.sql
++++ b/27165.sql
+@@ -17,7 +17,7 @@
+     JOIN 
+         Users u ON p.OwnerUserId = u.Id
+     JOIN 
+-        (SELECT OwnerUserId, SUM(Reputation) AS Reputation FROM Users GROUP BY OwnerUserId) AS uq ON uq.OwnerUserId = p.OwnerUserId
++        (SELECT Id AS OwnerUserId, SUM(Reputation) AS Reputation FROM Users GROUP BY Id) AS uq ON uq.OwnerUserId = p.OwnerUserId
+     WHERE 
+         p.PostTypeId = 1 
+     AND 
+--- a/27305.sql
++++ b/27305.sql
+@@ -47,14 +47,7 @@
+     RankedPosts p
+ LEFT JOIN 
+     (SELECT 
+-         PostId,
+-         STRING_AGG(TagName, ', ') AS TagName
+-     FROM 
+-         Tags t
+-     JOIN 
+-         Posts p ON t.WikiPostId = p.Id
+-     GROUP BY 
+-         PostId) tag ON p.PostId = tag.PostId
++         p.Id AS PostId, STRING_AGG(TagName, ', ') AS TagName FROM Tags t JOIN Posts p ON t.WikiPostId = p.Id GROUP BY p.Id) tag ON p.PostId = tag.PostId
+ WHERE 
+     p.ScoreAdjustment > 0
+ GROUP BY 
+--- a/27431.sql
++++ b/27431.sql
+@@ -7,11 +7,8 @@
+         p.Score,
+         p.ViewCount,
+         p.Tags,
+-        ROW_NUMBER() OVER (PARTITION BY unnest(string_to_array(substring(p.Tags, 2, length(p.Tags) - 2), '><')) ORDER BY p.CreationDate DESC) AS Rank
+-    FROM 
+-        Posts p
+-    WHERE 
+-        p.PostTypeId = 1  
++        ROW_NUMBER() OVER (PARTITION BY tag.TagName ORDER BY p.CreationDate DESC) AS Rank
++    FROM Posts p CROSS JOIN LATERAL unnest(string_to_array(substring(p.Tags, 2, length(p.Tags) - 2), '><')) AS tag(TagName) WHERE p.PostTypeId = 1  
+ ),
+ UserActivity AS (
+     SELECT 
+--- a/27497.sql
++++ b/27497.sql
+@@ -23,7 +23,7 @@
+         ph.PostId,
+         ph.PostHistoryTypeId,
+         COUNT(*) AS HistoryCount,
+-        STRING_AGG(DISTINCT ph.UserDisplayName) AS Editors
++        string_agg(DISTINCT (ph.UserDisplayName)::text, ',') AS Editors
+     FROM 
+         PostHistory ph
+     WHERE 
+--- a/27662.sql
++++ b/27662.sql
+@@ -22,8 +22,8 @@
+         PostCount,
+         AnswerCount,
+         VoterCount,
+-        ROUND((AnswerCount::FLOAT / NULLIF(PostCount, 0)) * 100, 2) AS AnswerRate, 
+-        ROUND((VoterCount::FLOAT / NULLIF(PostCount, 0)) * 100, 2) AS VoterEngagement
++        round(((AnswerCount::FLOAT / NULLIF(PostCount, 0)) * 100)::numeric, 2) AS AnswerRate, 
++        round(((VoterCount::FLOAT / NULLIF(PostCount, 0)) * 100)::numeric, 2) AS VoterEngagement
+     FROM 
+         TagUsage
+ ),
+--- a/28559.sql
++++ b/28559.sql
+@@ -39,7 +39,7 @@
+     SELECT 
+         p.Id AS PostId,
+         COUNT(ph.Id) AS EditCount,
+-        STRING_AGG(DISTINCT pht.Name) AS ChangeTypes
++        string_agg(DISTINCT (pht.Name)::text, ',') AS ChangeTypes
+     FROM Posts p
+     JOIN PostHistory ph ON p.Id = ph.PostId
+     JOIN PostHistoryTypes pht ON ph.PostHistoryTypeId = pht.Id
+--- a/29207.sql
++++ b/29207.sql
+@@ -44,7 +44,7 @@
+     ups.TotalViews,
+     ups.TotalUpVotes,
+     ups.TotalDownVotes,
+-    STRING_AGG(CONCAT(rb.BadgeName, ' (', rb.Count, ')') ORDER BY rb.Count DESC) AS UserBadges
++    string_agg((CONCAT(rb.BadgeName, ' (', rb.Count, ')'))::text, ',' ORDER BY rb.Count DESC) AS UserBadges
+ FROM 
+     UserPostStatistics ups
+ LEFT JOIN 
+--- a/29656.sql
++++ b/29656.sql
+@@ -43,7 +43,7 @@
+     TT.TotalUpvotes, 
+     TT.TotalDownvotes, 
+     TT.PostCount,
+-    ROUND((TotalUpvotes::FLOAT / NULLIF(PostCount, 0)) * 100, 2) AS UpvotePercentage
++    round(((TotalUpvotes::FLOAT / NULLIF(PostCount, 0)) * 100)::numeric, 2) AS UpvotePercentage
+ FROM 
+     TopTags TT
+ ORDER BY 
+--- a/29707.sql
++++ b/29707.sql
+@@ -8,13 +8,10 @@
+         p.ViewCount,
+         p.Score,
+         p.Tags,
+-        ROW_NUMBER() OVER (PARTITION BY TRIM(BOTH '><' FROM UNNEST(STRING_TO_ARRAY(p.Tags, '><'))) ORDER BY p.CreationDate DESC) AS Rank
++        ROW_NUMBER() OVER (PARTITION BY TRIM(BOTH '><' FROM tag.TagName) ORDER BY p.CreationDate DESC) AS Rank
+     FROM 
+         Posts p
+-    JOIN 
+-        Users u ON p.OwnerUserId = u.Id
+-    WHERE 
+-        p.PostTypeId = 1  
++    JOIN Users u ON p.OwnerUserId = u.Id CROSS JOIN LATERAL UNNEST(STRING_TO_ARRAY(p.Tags, '><')) AS tag(TagName) WHERE p.PostTypeId = 1  
+         AND p.CreationDate >= TIMESTAMP '2024-10-01 12:34:56' - INTERVAL '1 year'
+ ),
+ TopRankedPosts AS (
+--- a/29891.sql
++++ b/29891.sql
+@@ -49,7 +49,7 @@
+     ps.UpVoteCount,
+     ps.DownVoteCount,
+     ps.Rank,
+-    ROUND((CAST(ps.UpVoteCount AS FLOAT) / NULLIF((ps.UpVoteCount + ps.DownVoteCount), 0)) * 100, 2) AS UpVotePercentage 
++    round(((CAST(ps.UpVoteCount AS FLOAT) / NULLIF((ps.UpVoteCount + ps.DownVoteCount), 0)) * 100)::numeric, 2) AS UpVotePercentage 
+ FROM 
+     PostStatistics ps
+ WHERE 
+--- a/30564.sql
++++ b/30564.sql
+@@ -24,8 +24,7 @@
+         p.OwnerUserId,
+         COUNT(t.Tag) AS TagCount
+     FROM Posts p
+-    LEFT JOIN (
+-        SELECT DISTINCT UNNEST(string_to_array(p.Tags, '><')) AS Tag
++    LEFT JOIN LATERAL ( SELECT DISTINCT UNNEST(string_to_array(p.Tags, '><')) AS Tag
+     ) t ON true
+     WHERE p.OwnerUserId IS NOT NULL
+     GROUP BY p.OwnerUserId
+--- a/30795.sql
++++ b/30795.sql
+@@ -8,7 +8,7 @@
+     UNION ALL
+     
+     SELECT u.Id, u.DisplayName, u.Reputation, u.CreationDate,
+-           CONCAT(uh.Path, ' -> ', u.DisplayName)
++           CAST(CONCAT(uh.Path, ' -> ', u.DisplayName) AS VARCHAR(255))
+     FROM Users u
+     JOIN UserHierarchy uh ON u.Id = uh.Id + 1  
+ ),
+--- a/30911.sql
++++ b/30911.sql
+@@ -31,14 +31,12 @@
+         Comments C ON P.Id = C.PostId
+     LEFT JOIN 
+         (SELECT 
+-            PostId, 
+-            SUM(Score) AS AnnualScore 
++            Id AS PostId, SUM(Score) AS AnnualScore 
+          FROM 
+             Posts 
+          WHERE 
+             CreationDate >= CURRENT_DATE - INTERVAL '1 year'
+-         GROUP BY 
+-            PostId) AP ON P.Id = AP.PostId
++         GROUP BY Id) AP ON P.Id = AP.PostId
+     WHERE 
+         P.CreationDate >= CURRENT_DATE - INTERVAL '2 years'
+     GROUP BY 
+--- a/31107.sql
++++ b/31107.sql
+@@ -1,10 +1,7 @@
+ 
+ WITH RECURSIVE UserReputationHistory AS (
+     SELECT 
+-        U.Id AS UserId,
+-        U.Reputation,
+-        U.CreationDate,
+-        1 AS Level
++        U.Id AS UserId, U.Reputation::bigint AS Reputation, U.CreationDate, 1 AS Level
+     FROM 
+         Users U
+     WHERE 
+--- a/31202.sql
++++ b/31202.sql
+@@ -1,33 +1,16 @@
+ 
+-WITH RECURSIVE UserVotes AS (
+-    
+-    SELECT 
+-        U.Id AS UserId, 
+-        SUM(CASE WHEN V.VoteTypeId = 2 THEN 1 WHEN V.VoteTypeId = 3 THEN -1 ELSE 0 END) AS VoteScore,
+-        1 AS Level
+-    FROM 
+-        Users U
+-    LEFT JOIN 
+-        Votes V ON U.Id = V.UserId
+-    GROUP BY 
+-        U.Id
+-    
++WITH RECURSIVE UserVoteAgg AS (
++    SELECT U.Id AS UserId,
++        SUM(CASE WHEN V.VoteTypeId = 2 THEN 1 WHEN V.VoteTypeId = 3 THEN -1 ELSE 0 END) AS VoteScore
++    FROM Users U LEFT JOIN Votes V ON U.Id = V.UserId
++    GROUP BY U.Id
++),
++UserVotes AS (
++    SELECT UserId, VoteScore, 1 AS Level FROM UserVoteAgg
+     UNION ALL
+-    
+-    SELECT 
+-        U.Id, 
+-        UV.VoteScore + SUM(CASE WHEN V.VoteTypeId = 2 THEN 1 WHEN V.VoteTypeId = 3 THEN -1 ELSE 0 END),
+-        Level + 1
+-    FROM 
+-        Users U
+-    JOIN 
+-        UserVotes UV ON UV.UserId = U.Id
+-    LEFT JOIN 
+-        Votes V ON U.Id = V.UserId
+-    WHERE 
+-        Level < 3  
+-    GROUP BY 
+-        U.Id, UV.VoteScore, Level
++    SELECT A.UserId, UV.VoteScore + A.VoteScore, UV.Level + 1
++    FROM UserVoteAgg A JOIN UserVotes UV ON UV.UserId = A.UserId
++    WHERE UV.Level < 3
+ ),
+ PostDetails AS (
+     
+--- a/31208.sql
++++ b/31208.sql
+@@ -44,7 +44,7 @@
+ PostHistoryDetails AS (
+     SELECT 
+         ph.PostId,
+-        STRING_AGG(DISTINCT cht.Name) AS CloseReasons,
++        string_agg(DISTINCT (cht.Name)::text, ',') AS CloseReasons,
+         MAX(ph.CreationDate) AS LastEditDate
+     FROM 
+         PostHistory ph
+--- a/31934.sql
++++ b/31934.sql
+@@ -41,7 +41,7 @@
+         ph.PostId,
+         COUNT(*) AS HistoryCount,
+         MAX(ph.CreationDate) AS LastEditDate,
+-        STRING_AGG(DISTINCT pht.Name) AS EditTypes
++        string_agg(DISTINCT (pht.Name)::text, ',') AS EditTypes
+     FROM 
+         PostHistory ph
+     JOIN 
+--- a/31962.sql
++++ b/31962.sql
+@@ -1,22 +1,14 @@
+ 
+-WITH RECURSIVE UserReputation AS (
+-    SELECT 
+-        U.Id AS UserId,
+-        U.Reputation,
+-        1 AS Level
+-    FROM Users U
+-    WHERE U.Reputation IS NOT NULL
+-    
++WITH RECURSIVE UserBounty AS (
++    SELECT V.UserId, COALESCE(SUM(V.BountyAmount), 0) AS Bounty
++    FROM Votes V GROUP BY V.UserId
++),
++UserReputation AS (
++    SELECT U.Id AS UserId, U.Reputation::bigint AS Reputation, 1 AS Level
++    FROM Users U WHERE U.Reputation IS NOT NULL
+     UNION ALL
+-    
+-    SELECT 
+-        U.Id AS UserId,
+-        (U.Reputation + COALESCE(SUM(V.BountyAmount), 0)) AS Reputation,
+-        UR.Level + 1
+-    FROM Users U
+-    JOIN Votes V ON U.Id = V.UserId
+-    JOIN UserReputation UR ON UR.UserId = V.UserId
+-    GROUP BY U.Id, UR.Level
++    SELECT U.Id AS UserId, (U.Reputation + UB.Bounty) AS Reputation, UR.Level + 1
++    FROM Users U JOIN UserBounty UB ON U.Id = UB.UserId JOIN UserReputation UR ON UR.UserId = UB.UserId
+ ),
+ PostsWithTags AS (
+     SELECT 
+@@ -45,7 +37,7 @@
+         STRING_AGG(CR.Name, ', ') AS CloseReasonNames,
+         COUNT(*) AS CloseCount
+     FROM PostHistory PH
+-    JOIN CloseReasonTypes CR ON PH.Comment::int = CR.Id
++    JOIN CloseReasonTypes CR ON PH.Comment = CR.Id::text
+     WHERE PH.PostHistoryTypeId IN (10, 11)
+     GROUP BY PH.PostId
+ )
+--- a/32126.sql
++++ b/32126.sql
+@@ -6,7 +6,7 @@
+         p.ViewCount,
+         p.CreationDate,
+         1 AS Level,
+-        NULL AS ParentId
++        NULL::int AS ParentId
+     FROM 
+         Posts p
+     WHERE 
+--- a/32496.sql
++++ b/32496.sql
+@@ -22,7 +22,7 @@
+         FROM Posts p 
+         WHERE p.OwnerUserId <> -1 
+         AND p.Score > 0 
+-        AND p.OwnerUserId NOT IN (SELECT UserId FROM UserReputation)
++        
+         ORDER BY p.Score DESC
+         LIMIT 1
+     )
+--- a/32870.sql
++++ b/32870.sql
+@@ -27,7 +27,7 @@
+         Users U
+     INNER JOIN UserScore US ON U.Reputation BETWEEN US.Reputation AND US.Reputation + 1000 
+     WHERE 
+-        U.Id NOT IN (SELECT Id FROM UserScore)
++        US.Rank < 3
+ ),
+ CtePostStatistics AS (
+     SELECT 
+--- a/33357.sql
++++ b/33357.sql
+@@ -2,10 +2,7 @@
+ WITH RECURSIVE UserReputation AS (
+     SELECT 
+         U.Id,
+-        U.DisplayName,
+-        U.Reputation,
+-        U.CreationDate,
+-        1 AS Depth
++        U.DisplayName, U.Reputation::bigint AS Reputation, U.CreationDate, 1 AS Depth
+     FROM 
+         Users U
+     WHERE 
+@@ -16,19 +13,14 @@
+     SELECT 
+         U.Id,
+         U.DisplayName,
+-        U.Reputation + (COALESCE(SUM(V.BountyAmount), 0) / 10) AS Reputation,
++        U.Reputation + (UB.Bounty / 10) AS Reputation,
+         U.CreationDate,
+         UR.Depth + 1
+-    FROM 
+-        Users U
+-    LEFT JOIN 
+-        Votes V ON U.Id = V.UserId
+-    JOIN 
+-        UserReputation UR ON U.Id = UR.Id
+-    WHERE 
+-        UR.Depth < 3
+-    GROUP BY 
+-        U.Id, U.DisplayName, U.Reputation, U.CreationDate, UR.Depth
++    FROM Users U
++    JOIN (SELECT U2.Id, COALESCE(SUM(V.BountyAmount), 0) AS Bounty
++          FROM Users U2 LEFT JOIN Votes V ON U2.Id = V.UserId GROUP BY U2.Id) UB ON UB.Id = U.Id
++    JOIN UserReputation UR ON U.Id = UR.Id
++    WHERE UR.Depth < 3
+ ),
+ PostStatistics AS (
+     SELECT 
+--- a/33425.sql
++++ b/33425.sql
+@@ -17,7 +17,7 @@
+         a.Title,
+         a.CreationDate,
+         a.OwnerUserId,
+-        CONCAT(ph.FullTitle, ' -> ', a.Title) AS FullTitle,
++        CAST(CONCAT(ph.FullTitle, ' -> ', a.Title) AS VARCHAR(300)) AS FullTitle,
+         ph.Level + 1
+     FROM 
+         Posts a
+--- a/34941.sql
++++ b/34941.sql
+@@ -41,7 +41,7 @@
+         p.Id AS PostId,
+         hp.UserId,
+         MIN(hp.CreationDate) AS FirstCloseDate,
+-        STRING_AGG(DISTINCT cr.Name) AS CloseReasons
++        string_agg(DISTINCT (cr.Name)::text, ',') AS CloseReasons
+     FROM PostHistory hp
+     JOIN CloseReasonTypes cr ON CAST(hp.Comment AS INT) = cr.Id  
+     JOIN Posts p ON hp.PostId = p.Id
+--- a/5664.sql
++++ b/5664.sql
+@@ -15,7 +15,7 @@
+     SELECT T.TagName, 
+            COUNT(*) AS UsageCount
+     FROM Tags T
+-    JOIN Posts P ON T.Id = ANY(string_to_array(P.Tags, ',')::int[])
++    JOIN Posts P ON T.TagName = ANY(string_to_array(substring(P.Tags, 2, length(P.Tags) - 2), '><'))
+     WHERE P.CreationDate >= cast('2024-10-01 12:34:56' as timestamp) - INTERVAL '30 days'
+     GROUP BY T.TagName
+     ORDER BY UsageCount DESC
+--- a/7487.sql
++++ b/7487.sql
+@@ -57,7 +57,7 @@
+ LEFT JOIN 
+     PostHistoryTypes pht ON ph.PostHistoryTypeId = pht.Id
+ LEFT JOIN 
+-    CloseReasonTypes ct ON ph.Comment::int = ct.Id AND ph.PostHistoryTypeId = 10
++    CloseReasonTypes ct ON ph.Comment = ct.Id::text AND ph.PostHistoryTypeId = 10
+ GROUP BY 
+     tp.PostId, tp.Title, tp.CreationDate, tp.Score, tp.ViewCount, tp.OwnerDisplayName, tp.BadgeCount, pht.Name
+ ORDER BY 
+--- a/7989.sql
++++ b/7989.sql
+@@ -27,7 +27,7 @@
+         rp.Rank <= 5
+ ), PopularTags AS (
+     SELECT 
+-        LOWER(TRIM(SUBSTRING(t.TagName, 2, LENGTH(t.TagName) - 2))) AS CleanTag,
++        LOWER(TRIM(t.TagName)) AS CleanTag,
+         COUNT(DISTINCT p.Id) AS PostCount
+     FROM 
+         Tags t
+--- a/8900.sql
++++ b/8900.sql
+@@ -57,7 +57,7 @@
+     PostTypes pt ON tp.PostId IN (SELECT PostId FROM Posts WHERE PostTypeId = pt.Id)
+ LEFT JOIN 
+     (SELECT 
+-         STRING_TO_ARRAY(SUBSTRING(pp.Tags, 2, LENGTH(pp.Tags) - 2), '><') AS TagName,
++         UNNEST(STRING_TO_ARRAY(SUBSTRING(pp.Tags, 2, LENGTH(pp.Tags) - 2), '><')) AS TagName,
+          pp.Id AS PostId
+      FROM 
+          Posts pp) AS t ON t.PostId = tp.PostId
+--- a/20280.sql
++++ b/20280.sql
+@@ -51,7 +51,7 @@
+     FROM 
+         PostHistory ph
+     LEFT JOIN 
+-        CloseReasonTypes c ON CAST(ph.Comment AS INT) = c.Id AND ph.PostHistoryTypeId = 10
++        CloseReasonTypes c ON ph.Comment = c.Id::text AND ph.PostHistoryTypeId = 10
+     INNER JOIN 
+         Posts p ON ph.PostId = p.Id
+ )
+--- a/20625.sql
++++ b/20625.sql
+@@ -45,7 +45,7 @@
+     FROM
+         PostHistory ph
+     LEFT JOIN
+-        CloseReasonTypes cht ON ph.Comment::int = cht.Id AND ph.PostHistoryTypeId = 10
++        CloseReasonTypes cht ON ph.Comment = cht.Id::text AND ph.PostHistoryTypeId = 10
+     GROUP BY
+         ph.PostId
+ )
+--- a/23558.sql
++++ b/23558.sql
+@@ -25,7 +25,7 @@
+     JOIN 
+         PostHistoryTypes PHT ON PH.PostHistoryTypeId = PHT.Id
+     JOIN 
+-        CloseReasonTypes CRT ON CAST(PH.Comment AS integer) = CRT.Id
++        CloseReasonTypes CRT ON PH.Comment = CRT.Id::text
+     WHERE 
+         PHT.Name = 'Post Closed'
+     GROUP BY 
+--- a/24482.sql
++++ b/24482.sql
+@@ -41,7 +41,7 @@
+     INNER JOIN 
+         PostHistoryTypes pht ON ph.PostHistoryTypeId = pht.Id
+     INNER JOIN 
+-        CloseReasonTypes crt ON CAST(ph.Comment AS int) = crt.Id
++        CloseReasonTypes crt ON ph.Comment = crt.Id::text
+     WHERE 
+         pht.Name LIKE '%Closed%'
+     GROUP BY 
+--- a/25549.sql
++++ b/25549.sql
+@@ -51,7 +51,7 @@
+ LEFT JOIN 
+     (SELECT 
+         p.Id AS PostId,
+-        string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><') AS TagName
++        unnest(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')) AS TagName
+     FROM 
+         Posts p
+     WHERE 
+--- a/25984.sql
++++ b/25984.sql
+@@ -7,7 +7,7 @@
+     FROM 
+         Tags t
+     JOIN 
+-        Posts p ON t.Id = ANY(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')::int[])
++        Posts p ON t.TagName = ANY(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><'))
+     GROUP BY 
+         t.TagName
+     HAVING 
+@@ -46,7 +46,7 @@
+     LEFT JOIN 
+         Posts a ON p.AcceptedAnswerId = a.Id
+     JOIN 
+-        Tags t ON t.Id = ANY(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><')::int[])
++        Tags t ON t.TagName = ANY(string_to_array(substring(p.Tags, 2, length(p.Tags)-2), '><'))
+     WHERE 
+         p.CreationDate >= cast('2024-10-01 12:34:56' as timestamp) - INTERVAL '30 days'
+ ),
+--- a/27182.sql
++++ b/27182.sql
+@@ -18,13 +18,13 @@
+ ),
+ TagAnalytics AS (
+     SELECT 
+-        TRIM(SUBSTRING(tag, 2, LENGTH(tag) - 2)) AS TagName,  
++        TRIM(tag) AS TagName,  
+         COUNT(*) AS PostCount,
+         COUNT(DISTINCT OwnerDisplayName) AS UniqueAuthors
+     FROM 
+         RankedPosts
+     CROSS JOIN 
+-        UNNEST(string_to_array(Tags, '><')) AS tag  
++        UNNEST(string_to_array(substring(Tags, 2, length(Tags) - 2), '><')) AS tag  
+     WHERE 
+         TagRank <= 5  
+     GROUP BY 
+--- a/27845.sql
++++ b/27845.sql
+@@ -4,7 +4,7 @@
+         p.Id AS PostId,
+         p.Title,
+         p.Tags,
+-        string_to_array(substring(p.Tags, 2, length(p.Tags) - 2), '><') AS SplitTags
++        unnest(string_to_array(substring(p.Tags, 2, length(p.Tags) - 2), '><')) AS SplitTags
+     FROM
+         Posts p
+     WHERE
+@@ -48,7 +48,7 @@
+     ps.AcceptedAnswers,
+     ps.AvgScore,
+     ARRAY_AGG(DISTINCT td.SplitTags) AS UniqueTags,
+-    COUNT(td.PostId) AS QuestionsCount
++    COUNT(DISTINCT td.PostId) AS QuestionsCount
+ FROM
+     UserReputation ud
+ JOIN
+--- a/28854.sql
++++ b/28854.sql
+@@ -24,10 +24,10 @@
+ ),
+ TopTags AS (
+     SELECT 
+-        TRIM(SUBSTRING(tag FROM 2 FOR LENGTH(tag) -2)) AS TagName
++        TRIM(tag) AS TagName
+     FROM 
+         RankedPosts,
+-        UNNEST(string_to_array(Tags, '><')) AS tag
++        UNNEST(string_to_array(substring(Tags, 2, length(Tags) - 2), '><')) AS tag
+ ),
+ MostCommonTags AS (
+     SELECT 
+--- a/29655.sql
++++ b/29655.sql
+@@ -48,11 +48,13 @@
+     tpa.TotalComments,
+     tpa.TotalVotes,
+     tpa.PostTypes,
+-    ARRAY_AGG(DISTINCT rp.Tags) AS AllTags
++    ARRAY_AGG(DISTINCT tg.TagName) AS AllTags
+ FROM 
+     TopPostAuthors tpa
+ JOIN 
+     RankedPosts rp ON tpa.OwnerUserId = rp.OwnerUserId
++LEFT JOIN LATERAL
++    unnest(rp.Tags) AS tg(TagName) ON true
+ GROUP BY 
+     tpa.OwnerDisplayName, tpa.PostCount, tpa.TotalComments, tpa.TotalVotes, tpa.PostTypes
+ ORDER BY 
