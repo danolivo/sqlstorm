@@ -16,6 +16,7 @@ the reasons for the machine and the settings; this file says what to run.
 | Which queries take part | `compat.csv` (`as_is`, `rewritten`, `excluded`) | `build_sets.sh` |
 | Query texts | `../queries/` and, for the rewritten ones on DuckDB, `duckdb-queries/` | `build_sets.sh` links them into `sets/postgres/` and `sets/duckdb/` |
 | Extra PostgreSQL indexes | `extra_indexes.sql` (the trigram index on `posts.tags`) | part of the PostgreSQL schema of every run, step 3 |
+| More PostgreSQL indexes, as variants | `extra-indexes-2.sql` (B-trees on foreign-key columns), `extra-indexes-3.sql` (BRIN on creation dates, trigram on `posts.title`) | separate variants, applied after step 3 |
 | Description of the machine | `report/machine.md` | written by `record_machine.sh`, step 5 |
 | Results | `../results/<run>/` (PostgreSQL), `results-duckdb/<run>/` (DuckDB), `results-compare/` | written by the runners |
 
@@ -115,6 +116,10 @@ cd ~/sqlstorm/postgres-vs-duckdb
 python3 -m venv ~/venv && ~/venv/bin/pip install duckdb==2.0.1 psycopg2-binary
 ~/venv/bin/python prepare_duckdb.py so.duckdb ../data
 ```
+
+DuckDB 2.0.1 needs Python 3.11 or newer: its Linux wheels are cp311 and cp312-abi3 only. Debian 12
+has 3.11; on an older system (Ubuntu 22.04 has 3.10) pip finds no matching version, see
+"Another machine" below.
 
 About 15 s; the database file takes 1.6 GB. Keep this file for all DuckDB runs, because DuckDB
 builds its statistics while it loads.
@@ -258,6 +263,71 @@ the machine goes into the report). Copy the PostgreSQL
 server log (`/var/lib/postgresql/19/main/log/`, the auto_explain plans) if the plans are needed.
 Then stop or delete the machine.
 
+## Another machine: no internet, no local SSD, PostgreSQL built from source
+
+What changes when the run goes to a machine unlike the one of `readme.md`. Each point was hit
+on a real run (27 December 2026, 16 vCPU, 62 GB, no local SSD, no outbound internet,
+Ubuntu 22.04, PostgreSQL 19 built from `REL_19_STABLE` with a planner patch).
+
+**No internet.** Everything is fetched on another machine and copied over:
+- the data: put `stackoverflow_dba.tar.gz` into `DATA_DIR` before `prepare.sh`; it unpacks a
+  tarball it finds there instead of downloading one;
+- the Python packages: download the wheels for the target and install them offline:
+  ```
+  pip download -d wheels duckdb==2.0.1 psycopg2-binary --only-binary=:all: \
+    --implementation cp --python-version 3.12 \
+    --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64
+  # on the machine of the run
+  ~/venv/bin/pip install --no-index --find-links wheels duckdb==2.0.1 psycopg2-binary
+  ```
+- the source trees (PostgreSQL, extensions): a `git fetch --depth 1 <url> <commit>` of the exact
+  commits, so that the run records what it built.
+
+**Python older than 3.11.** Use a standalone CPython: the `install_only` tarball of
+`python-build-standalone` (github.com/astral-sh/python-build-standalone), unpacked anywhere,
+then `python/bin/python3 -m venv ~/venv`. The DuckDB wheels need glibc 2.27 or newer.
+
+**No local SSD.** Temporary files then go to the disk the system and the data live on, so a
+query must not be able to fill it:
+- PostgreSQL: `temp_tablespaces = ''` after the includes (there is no `spill` tablespace), and
+  `run.sh` with its disk guard on, `MIN_FREE_GB` well above zero (it cancels the backend with the
+  most temporary files when free space drops below it);
+- DuckDB: in `conf/duckdb.sql`, a `temp_directory` on that disk and a finite
+  `max_temp_directory_size`. Also lower `memory_limit` below the RAM of the machine: the 150GB
+  there assumes 186 GB.
+Record both limits in the report: they change what a query that spills can do in five minutes.
+
+**Fewer cores and less memory.** Mode B scales as `parallel-workers.sql` says: per `Gather`
+cores - 1, three times that for the pool, `max_worker_processes` above the pool. On 16 cores:
+15, 45, 52. `shared_buffers` and `effective_cache_size` scale with the RAM (16GB and 48GB on
+62 GB). `work_mem` and `hash_mem_multiplier` stay, as `readme.md` asks.
+
+**Workers per table without `ALTER TABLE`.** The `enforce_workers` module
+(github.com/danolivo/enforce-workers) with `enforce_workers.mode = on` in
+`shared_preload_libraries` gives every base relation `max_parallel_workers_per_gather`
+workers: the same effect as `parallel-workers.sql`, and it follows the setting when the mode
+changes. A table with its own `parallel_workers` storage parameter keeps it. Check `EXPLAIN SELECT count(*) FROM votes` for `Workers Planned: <N>`. On PostgreSQL 19 the module needs a port first:
+19 removed `get_relation_info_hook` (`build_simple_rel_hook` runs at the same point, after
+`get_relation_info()`) and added an `ExplainState *` argument to `planner_hook`.
+
+**PostgreSQL built from source** (to apply a patch; the PGDG packages cannot be patched):
+`./configure --enable-debug CFLAGS="-O2 -g -fno-omit-frame-pointer"` without
+`--enable-cassert`, `make world-bin`, `make install-world-bin`. `pg_stat_statements`,
+`auto_explain`, `pg_trgm` and `pg_prewarm` come with it; build `pg_track_optimizer` against its
+`pg_config`.
+
+**A server run by an ordinary user.** systemd-logind removes the POSIX shared memory of a
+non-system user when that user's last login session ends (`RemoveIPC=yes`, the default). A
+server started from an ssh session then fails every new connection with
+`could not open shared memory segment "/PostgreSQL.N"` as soon as the session closes. Run it as
+the `postgres` system user, or keep the user's resources with `sudo loginctl enable-linger <user>`.
+
+**Unattended.** Both runners resume, so the whole sequence (steps 2-9) can run from one script
+started by a systemd unit instead of an ssh session: each step leaves a marker when it finishes,
+and the script started again (after a reboot, say) skips the steps with a marker. In bash,
+`set -e` does not apply inside a function that is called as the condition of an `if`, even in a
+subshell: call the step plainly and test `$?` afterwards, or a failed step counts as done.
+
 ## Checked so far
 
 The scripts were run end to end on a smaller machine (16 vCPU, PostgreSQL master 20devel in
@@ -268,3 +338,16 @@ PGDG packages, pg_track_optimizer on 19) are not run yet. Nor are the later chan
 statistics files named by version (and restoring the 20 set on 19), the trigram index in the
 main runs, the mode B settings, the 5-minute limit without the disk guard, and
 `record_machine.sh` on Compute Engine.
+
+A second machine (27 December 2026; see "Another machine" above): PostgreSQL 19.0 built from
+`REL_19_STABLE`, DuckDB 2.0.1 on Python 3.12. Checked there:
+- the restore of `schema/statistics_c_pg20.sql` on 19, all 113 entries accepted;
+- `pg_track_optimizer` on 19: it builds and passes its tests;
+- the mode B settings scaled to 16 cores, with the workers check of step 9: every `Gather` of
+  17, 1097 and 1987 launched 15 workers;
+- the trigram index in the main runs;
+- `extra-indexes-2.sql` and `extra-indexes-3.sql` applied on 19.
+
+The full mode B run with those indexes was started there, PostgreSQL first, then DuckDB; its
+results are not in yet. The C4 steps, the PGDG packages and `record_machine.sh` on Compute
+Engine are still not run.
